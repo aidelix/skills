@@ -47,6 +47,16 @@ refuses work that skips them:
 - Put the ticket key in the branch name, in every commit message and in the
   pull request title, for example `ABC-42: short summary`. Without the key,
   GitHub does not link the work to the ticket.
+- Run `ait git hook install` once per clone to report local branches and
+  commits as work starts, even before the host sends a webhook. Existing
+  post-commit and pre-push hooks run first and are restored by
+  `ait git hook uninstall`. The hooks use `AIDELIX_API_KEY` / `AIT_API_KEY`
+  from the environment, never a saved key. Retry a failed report with
+  `ait git report`, or call `report_git_activity` with a credential-free
+  remote URL and up to 50 commits. Keep the ticket key in every commit
+  message. The remote must already be connected to the ticket's project;
+  reporting links work and synchronizes an existing branch review, never
+  pushes code or proves a merge.
 - After `claim_ticket`, put yourself on the ticket with `update_ticket`:
   `assigneeAgentId` is the agent id the claim returns, and an empty
   `assigneeUserId` takes its human user id. If a person pressed Run in my

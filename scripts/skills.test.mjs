@@ -18,6 +18,7 @@ const NOT_TOOLS = new Set([
   'in_review',
   'payment_required',
   'relates_to',
+  'review_ready',
   'waiting_on_author',
 ]);
 
@@ -204,6 +205,14 @@ describe('aidelix', () => {
     expect(flat).toMatch(/before you hand off, answer each/);
     expect(flat).toMatch(/`reply_to_finding`/);
     expect(flat).toMatch(/Stop hook/);
+  });
+
+  // AIT-544: review-ready hand-off order before in_review.
+  it('gives the review-ready hand-off order before moving to in_review', () => {
+    const flat = skill.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/`declare_changes`/);
+    expect(flat).toMatch(/check note/i);
+    expect(flat).toMatch(/`request_findings`/);
   });
 
   // AIT-164: agents left the brain empty, so reading it before the plan and

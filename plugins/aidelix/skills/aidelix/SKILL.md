@@ -79,6 +79,14 @@ refuses work that skips them:
   run it again, until it finds nothing you agree with. Name what it found,
   and each finding you left and why, in the review phase detail. If code
   review is off for the repository, say so in the detail and go on.
+- Pre-clear your code review in the review-ready hand-off order before you
+  move a ticket to `in_review`: push and open a ready (non-draft) pull
+  request, wait for the review build with `get_review`, declare changes with
+  per-change check notes via `declare_changes`, run the automated review on
+  the current revision with `request_findings`, and fix or answer every open
+  finding with `reply_to_finding`. Only then move the ticket to `in_review`
+  with `update_ticket` (when the project has the `review_ready` gate on,
+  moving earlier is refused until those steps are done or a person waives it).
 - Answer findings without waiting to be sent them. `get_ticket`,
   `claim_ticket`, the phase tools, `update_ticket`, `declare_changes` and
   `review_diff` carry `needsYou` whenever your ticket's open reviews wait

@@ -16,7 +16,10 @@ const TOOLS = json('scripts/mcp-tools.json');
 const NOT_TOOLS = new Set([
   'in_progress',
   'in_review',
+  'not_started',
+  'open_phase',
   'payment_required',
+  'red_tests',
   'relates_to',
   'review_ready',
   'waiting_on_author',
@@ -215,6 +218,28 @@ describe('aidelix', () => {
     expect(flat).toMatch(/`request_findings`/);
   });
 
+  // AIT-1435: live phase transitions and running a real failing test in red
+  // before writing implementation code.
+  it('instructs recording phases live without backfilling in a burst or overlapping open phases', () => {
+    const flat = skill.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/`start_phase`/);
+    expect(flat).toMatch(/`complete_phase`/);
+    expect(flat).toMatch(/live/i);
+    expect(flat).toMatch(/one phase (?:can be )?open at a time/i);
+    expect(flat).toMatch(/close the current phase before opening the next/i);
+    expect(flat).toMatch(/backfill phases in a burst/i);
+  });
+
+  it('instructs running a real failing test in red before coding instead of waiving red', () => {
+    const flat = skill.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/`requiredPhases`/);
+    expect(flat).toMatch(
+      /at least one real failing test before writing implementation code/i,
+    );
+    expect(flat).toMatch(/tests:\s*\[\{\s*testId,\s*state:\s*"failing"\s*\}\]/);
+    expect(flat).toMatch(/waiv(?:e|ing) `red`/i);
+  });
+
   // AIT-164: agents left the brain empty, so reading it before the plan and
   // writing it before review are habits too.
   it('asks the agent to read the brain before it plans and write it before review', () => {
@@ -248,6 +273,31 @@ describe('aidelix', () => {
     expect(flat).toMatch(
       /If the brain has no overview of the codebase \(its architecture and domain model\), file a brain ticket for one/,
     );
+  });
+});
+
+// AIT-1435: worker briefs reinforce live phase recording and real failing
+// tests in red before coding.
+describe('aidelix-orchestrator', () => {
+  const skill = read('plugins/aidelix/skills/aidelix-orchestrator/SKILL.md');
+
+  it('briefs workers to record phases live without backfilling or overlapping open phases', () => {
+    const flat = skill.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/`start_phase`/);
+    expect(flat).toMatch(/`complete_phase`/);
+    expect(flat).toMatch(/live/i);
+    expect(flat).toMatch(/one phase open at a time/i);
+    expect(flat).toMatch(/backfill phases in a burst/i);
+  });
+
+  it('briefs workers to run a real failing test in red before coding instead of waiving red', () => {
+    const flat = skill.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/`requiredPhases`/);
+    expect(flat).toMatch(
+      /at least one real failing test before writing (?:any )?implementation code/i,
+    );
+    expect(flat).toMatch(/tests:\s*\[\{\s*testId,\s*state:\s*"failing"\s*\}\]/);
+    expect(flat).toMatch(/waiv(?:e|ing) `red`/i);
   });
 });
 

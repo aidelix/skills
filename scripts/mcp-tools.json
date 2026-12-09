@@ -41,6 +41,7 @@
   "get_retro",
   "propose_retro_changes",
   "get_review",
+  "report_git_activity",
   "request_review",
   "request_rereview",
   "request_findings",

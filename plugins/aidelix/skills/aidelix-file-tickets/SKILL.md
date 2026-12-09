@@ -112,6 +112,12 @@ action to a step, with the exact value, command or link. Link it to the
 ticket that waits on it with `blocks`. Never put a secret in a step; say
 where the person gets it and where it goes.
 
+File the human ticket in `todo`. It stays off the person's Needs you while
+it is in `todo`. Move it to `ready` with `update_ticket` only after you
+check that step 1 works now. If you change the text of a step not yet
+done, the ticket goes back to `todo` until you move it to `ready` again.
+For a typo fix, send `keepReady: true` with `set_instructions`.
+
 ## 8. Decisions only a person can make
 
 File a `questions` ticket, never a `human` ticket whose steps say "answer

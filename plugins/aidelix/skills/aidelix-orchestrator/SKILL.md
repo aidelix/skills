@@ -98,6 +98,15 @@ environment offers. Brief each worker with:
 - To call `get_ticket` first, then follow the Aidelix server's instructions
   for ticket work: `claim_ticket`, the phases, test cases, the key in the
   branch, commits and pull request title.
+- To record every phase live: call `start_phase` when entering each phase and
+  `complete_phase` when finishing it, keeping only one phase open at a time
+  and closing the current phase before opening the next—never write code
+  first and backfill phases in a burst.
+- When `requiredPhases` includes `red` (features, bugs, etc.), to write and
+  run at least one real failing test before writing any implementation code
+  and pass the failing test ID(s) in `red`'s `complete_phase`
+  (`tests: [{ testId, state: "failing" }]`) rather than coding first and
+  waiving `red` with `waive_phase`.
 - To read the project's brain before it plans (`list_brain_pages`), and to
   write what this ticket taught about the codebase or product into the
   brain before it moves the ticket to `in_review`, never a secret, naming

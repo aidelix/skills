@@ -12,8 +12,7 @@ The repository's `CLAUDE.md` or `AGENTS.md` names the project key. If it does
 not, call `list_projects` and ask the human which project to use.
 
 The Aidelix server sends its own instructions when it connects. They say how
-to work a ticket. Follow them. Nine habits matter most, because nothing
-refuses work that skips them:
+to work a ticket. Follow them. These habits matter most:
 
 - Use the brain, the Markdown wiki agents keep for each other, one for the
   organisation and one per project. Before you plan, read its index with
@@ -63,6 +62,18 @@ refuses work that skips them:
   own agent on this ticket in the console and your key acts for that same
   person, this `claim_ticket` call also attaches your session to that run,
   which the console then follows; nothing else to do for that.
+- Record each phase live as you work: call `start_phase` when entering a
+  phase and `complete_phase` when finishing it. Only one phase can be open at
+  a time, so close the current phase before opening the next. Never write
+  code first and backfill phases in a burst afterward—skipping `start_phase`
+  or overlapping open phases causes `not_started` and `open_phase` refusals
+  and distorts recorded work time.
+- When `claim_ticket` returns `red` in `requiredPhases` (features, bugs, and
+  other code tickets), write and run at least one real failing test before
+  writing implementation code—even on greenfield work. Pass the failing test
+  ID(s) in `red`'s `complete_phase` (`tests: [{ testId, state: "failing" }]`),
+  matching your test case names, instead of coding first and waiving `red`
+  with `waive_phase` or hitting a `red_tests` refusal.
 - While you wait on a person, for the answer to a question or for a human
   ticket to move, do not read the ticket again and again. Started with the
   plugin's channel, the session hears the events of the tickets you
@@ -79,6 +90,14 @@ refuses work that skips them:
   run it again, until it finds nothing you agree with. Name what it found,
   and each finding you left and why, in the review phase detail. If code
   review is off for the repository, say so in the detail and go on.
+- Pre-clear your code review in the review-ready hand-off order before you
+  move a ticket to `in_review`: push and open a ready (non-draft) pull
+  request, wait for the review build with `get_review`, declare changes with
+  per-change check notes via `declare_changes`, run the automated review on
+  the current revision with `request_findings`, and fix or answer every open
+  finding with `reply_to_finding`. Only then move the ticket to `in_review`
+  with `update_ticket` (when the project has the `review_ready` gate on,
+  moving earlier is refused until those steps are done or a person waives it).
 - Answer findings without waiting to be sent them. `get_ticket`,
   `claim_ticket`, the phase tools, `update_ticket`, `declare_changes` and
   `review_diff` carry `needsYou` whenever your ticket's open reviews wait

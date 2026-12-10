@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -219,6 +220,73 @@ describe('reportUsage', () => {
     for (const word of ['secret reply', 'AIT-1', '/home/me', 'claude-1'])
       expect(text).not.toContain(word);
   });
+
+  it.each(['session start', 'transcript metadata'])(
+    'reports only new turns in a fork identified by %s',
+    async (marker) => {
+      const dir = mkdtempSync(join(tmpdir(), 'aidelix-fork-'));
+      try {
+        const forkPath = join(dir, 'fork.jsonl');
+        const forkInput = { session_id: 'fork', transcript_path: forkPath };
+        const copied = transcript.split('\n').map((line) =>
+          JSON.stringify({
+            ...JSON.parse(line),
+            sessionId: 'fork',
+            ...(marker === 'transcript metadata' && {
+              forkedFrom: {
+                sessionId: input.session_id,
+                messageUuid: 'copied',
+              },
+            }),
+          }),
+        );
+        if (marker === 'session start') {
+          const start = spawnSync(
+            process.execPath,
+            ['plugins/aidelix/usage-report.mjs'],
+            {
+              input: JSON.stringify({
+                ...forkInput,
+                hook_event_name: 'SessionStart',
+                source: 'fork',
+              }),
+              encoding: 'utf8',
+            },
+          );
+          expect(start.status).toBe(0);
+        }
+        const model = 'claude-opus-5-5';
+        const newTurn = turn(
+          'new',
+          new Date(Date.now() + 1).toISOString(),
+          model,
+          {
+            output_tokens: 7,
+          },
+        );
+        const { calls, fetch } = fakeFetch();
+        const send = (input, log) =>
+          reportUsage({ input, env: ENV, fetch, readLogs: () => [log] });
+
+        await expect(send(input, transcript)).resolves.toBe(1);
+        await expect(send(forkInput, copied.join('\n'))).resolves.toBe(0);
+        const fork = [...copied, newTurn].join('\n');
+        await expect(send(forkInput, fork)).resolves.toBe(1);
+        await expect(send(forkInput, fork)).resolves.toBe(1);
+
+        const [source, first, repeat] = calls.map(({ init }) =>
+          JSON.parse(init.body),
+        );
+        expect(calls[1].url).toBe(calls[0].url);
+        expect(first.reportId).not.toBe(source.reportId);
+        expect(first.models[model].outputTokens).toBe(7);
+        expect(source.models[model].outputTokens).toBe(5);
+        expect(repeat).toEqual(first);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.each([true, false])(
     'reports a subagent claim independently (parent claimed: %s)',

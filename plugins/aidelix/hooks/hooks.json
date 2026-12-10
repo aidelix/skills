@@ -1,6 +1,17 @@
 {
   "description": "Aidelix (AIT-575, AIT-551, AIT-1071): keeps a session from stopping while a ticket it claimed has a review that waits on the agent, after it stops wakes it when a person acts on a ticket it handed off, and reports the token counts the session used on each ticket it claimed.",
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/usage-report.mjs\""
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

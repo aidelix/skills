@@ -14,6 +14,7 @@
 // The report id is a hash of the Claude Code session, the work session and
 // the first claim time, so each stop sends the same id with totals that only grow,
 // and Aidelix keeps one row for it: a turn is never counted twice.
+// A fork keeps the copied claims for attribution and reports only its own turns.
 //
 // It fails open and stays quiet: no key, an unreadable transcript, a refused
 // or failed request, all end the hook with nothing said. Each request times
@@ -22,7 +23,12 @@
 // No dependencies: it runs on Node 18 or later.
 
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config } from './bridge.mjs';
@@ -102,7 +108,7 @@ export function claims(transcript) {
 function turnOf(line) {
   if (!line.includes('"assistant"')) return null;
   const entry = parse(line);
-  if (entry?.type !== 'assistant') return null;
+  if (entry?.type !== 'assistant' || entry.forkedFrom?.sessionId) return null;
   const message = entry.message;
   const model = message?.model;
   const usage = message?.usage;
@@ -144,7 +150,7 @@ function turnOf(line) {
  * active session if there is no local claim. A reply Claude Code wrote over
  * several lines counts once, by its message id.
  */
-export function usageBySession(logs) {
+export function usageBySession(logs, forkStartedAt = 0) {
   const claimsByLog = logs.map((log) =>
     claims(log).sort((a, b) => a.at - b.at),
   );
@@ -164,7 +170,7 @@ export function usageBySession(logs) {
     const logClaims = claimsByLog[index];
     for (const line of log.split('\n')) {
       const turn = turnOf(line);
-      if (!turn) continue;
+      if (!turn || turn.at < forkStartedAt) continue;
       const precedesTurn = (claim) => claim.at <= turn.at;
       const claim =
         logClaims.findLast(precedesTurn) ?? mainClaims.findLast(precedesTurn);
@@ -240,6 +246,34 @@ export function readLogs(transcriptPath, read = readFileSync) {
   return logs;
 }
 
+function forkStartPath(transcriptPath) {
+  return `${transcriptPath}.aidelix-fork-start`;
+}
+
+function readForkStart(transcriptPath) {
+  try {
+    const at = Number(readFileSync(forkStartPath(transcriptPath), 'utf8'));
+    return Number.isSafeInteger(at) && at > 0 ? at : 0;
+  } catch {
+    return 0;
+  }
+}
+
+// --fork-session can copy turns without a forkedFrom marker. Record the
+// boundary before the first new turn and retain it across later resumes.
+function recordForkStart(input) {
+  const path = input.transcript_path;
+  if (input.source !== 'fork' || typeof path !== 'string' || !path) return;
+  try {
+    writeFileSync(forkStartPath(path), String(Date.now()), {
+      flag: 'wx',
+      mode: 0o600,
+    });
+  } catch {
+    // An existing boundary or an unavailable transcript directory is harmless.
+  }
+}
+
 /**
  * Sends each work session's report. Returns how many were sent; never
  * throws for a request that fails.
@@ -256,9 +290,10 @@ export async function reportUsage({ input, env, fetch, readLogs: read }) {
     return 0;
   }
   const claudeSession = basename(String(input.transcript_path), '.jsonl');
+  const forkStartedAt = readForkStart(input.transcript_path);
   // Start each request before waiting so timeouts overlap within the hook budget.
   const results = await Promise.all(
-    usageBySession(logs).map(async (report) => {
+    usageBySession(logs, forkStartedAt).map(async (report) => {
       const names = Object.keys(report.models);
       if (names.length === 0 || names.length > MAX_MODELS) return false;
       try {
@@ -276,7 +311,10 @@ export async function reportUsage({ input, env, fetch, readLogs: read }) {
               models: report.models,
               durationMs: Math.min(
                 2_147_483_647,
-                Math.max(0, report.lastTurnAt - report.at),
+                Math.max(
+                  0,
+                  report.lastTurnAt - Math.max(report.at, forkStartedAt),
+                ),
               ),
             }),
             signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -303,6 +341,10 @@ if (main && import.meta.url === main.href) {
     try {
       input = JSON.parse(raw);
     } catch {
+      return;
+    }
+    if (input?.hook_event_name === 'SessionStart') {
+      recordForkStart(input);
       return;
     }
     await reportUsage({

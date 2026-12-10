@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,10 +18,10 @@ const ENV = { AIDELIX_URL: 'http://api.test/', AIDELIX_API_KEY: KEY };
 const S1 = '11111111-1111-4111-8111-111111111111';
 const S2 = '22222222-2222-4222-8222-222222222222';
 
-const claimUse = (id, ticket) =>
+const claimUse = (id, ticket, timestamp = '2026-11-23T15:00:00Z') =>
   JSON.stringify({
     type: 'assistant',
-    timestamp: '2026-11-23T15:00:00Z',
+    timestamp,
     message: {
       id: `use-${id}`,
       model: 'claude-opus-5-5',
@@ -70,13 +71,13 @@ const turn = (id, at, model, usage) =>
   });
 
 describe('claims', () => {
-  it('finds each work session claimed, at its answer, once', () => {
+  it('finds each successful claim, including a return to an earlier session', () => {
     const log = [
       claimUse('c1', 'AIT-1'),
       claimResult('c1', '2026-11-23T15:00:01Z', S1),
-      claimUse('c2', 'AIT-2'),
+      claimUse('c2', 'AIT-2', '2026-11-23T15:59:59Z'),
       claimResult('c2', '2026-11-23T16:00:00Z', S2),
-      claimUse('c3', 'AIT-1'),
+      claimUse('c3', 'AIT-1', '2026-11-23T16:59:59Z'),
       claimResult('c3', '2026-11-23T17:00:00Z', S1),
       claimUse('c4', 'AIT-3'),
       claimResult('c4', '2026-11-23T18:00:00Z', 'not-a-uuid'),
@@ -87,6 +88,7 @@ describe('claims', () => {
     expect(claims(log)).toEqual([
       { sessionId: S1, at: Date.parse('2026-11-23T15:00:01Z') },
       { sessionId: S2, at: Date.parse('2026-11-23T16:00:00Z') },
+      { sessionId: S1, at: Date.parse('2026-11-23T17:00:00Z') },
     ]);
   });
 });
@@ -217,6 +219,72 @@ describe('reportUsage', () => {
     const text = calls[0].init.body;
     for (const word of ['secret reply', 'AIT-1', '/home/me', 'claude-1'])
       expect(text).not.toContain(word);
+  });
+
+  it('counts turns after a return against the earlier session under its original report id', async () => {
+    const { calls, fetch } = fakeFetch();
+    const log = [
+      transcript,
+      claimUse('c2', 'AIT-2', '2026-11-23T15:59:59Z'),
+      claimResult('c2', '2026-11-23T16:00:00Z', S2),
+      turn('m2', '2026-11-23T16:00:10Z', 'claude-opus-5-5', {
+        output_tokens: 7,
+      }),
+      claimUse('c3', 'AIT-1', '2026-11-23T16:59:59Z'),
+      claimResult('c3', '2026-11-23T17:00:00Z', S1),
+      turn('m3', '2026-11-23T17:00:10Z', 'claude-opus-5-5', {
+        output_tokens: 11,
+      }),
+    ].join('\n');
+    await expect(
+      reportUsage({ input, env: ENV, fetch, readLogs: () => [log] }),
+    ).resolves.toBe(2);
+    const bodyFor = (session) =>
+      JSON.parse(
+        calls.find(({ url }) => url.endsWith(`/${session}/usage`)).init.body,
+      );
+    expect(bodyFor(S1).reportId).toBe(
+      reportId('claude-1', S1, Date.parse('2026-11-23T15:00:00Z')),
+    );
+    expect(bodyFor(S1).models['claude-opus-5-5'].outputTokens).toBe(17);
+    expect(bodyFor(S2).models['claude-opus-5-5'].outputTokens).toBe(8);
+  });
+
+  it('attempts all eleven reports even while the first request is stalled', async () => {
+    const sessions = Array.from({ length: 11 }, () => randomUUID());
+    const log = sessions
+      .flatMap((session, index) => {
+        const minute = String(index).padStart(2, '0');
+        return [
+          claimUse(`c${index}`, `AIT-${index}`, `2026-11-23T15:${minute}:00Z`),
+          claimResult(`c${index}`, `2026-11-23T15:${minute}:01Z`, session),
+          turn(`m${index}`, `2026-11-23T15:${minute}:02Z`, 'claude-opus-5-5', {
+            output_tokens: 1,
+          }),
+        ];
+      })
+      .join('\n');
+    const { calls, fetch } = fakeFetch();
+    let finishFirst;
+    const stalled = new Promise((resolve) => {
+      finishFirst = resolve;
+    });
+    const sending = reportUsage({
+      input,
+      env: ENV,
+      fetch: async (url, init) => {
+        const response = fetch(url, init);
+        return url.endsWith(`/${sessions[0]}/usage`) ? stalled : response;
+      },
+      readLogs: () => [log],
+    });
+    const started = calls.map(({ url }) => url);
+    finishFirst(new Response('{}', { status: 503 }));
+    const sent = await sending;
+    expect(started).toEqual(
+      sessions.map((session) => `http://api.test/v1/sessions/${session}/usage`),
+    );
+    expect(sent).toBe(10);
   });
 
   it('sends nothing when off, without a key, or with no claim', async () => {

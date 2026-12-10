@@ -11,7 +11,7 @@
 // never bills them.
 //
 // The report id is a hash of the Claude Code session, the work session and
-// the claim time, so each stop sends the same id with totals that only grow,
+// the first claim time, so each stop sends the same id with totals that only grow,
 // and Aidelix keeps one row for it: a turn is never counted twice.
 //
 // It fails open and stays quiet: no key, an unreadable transcript, a refused
@@ -29,8 +29,6 @@ import { config } from './bridge.mjs';
 const TIMEOUT_MS = 5_000;
 /** The most models one report may name, as the API takes. */
 const MAX_MODELS = 16;
-/** The most work sessions one stop reports on. */
-const MAX_SESSIONS = 10;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -60,9 +58,9 @@ function resultText(content) {
 }
 
 /**
- * The work sessions the agent opened in this transcript, oldest first:
+ * Each successful claim in transcript order, including repeat claims:
  * `{ sessionId, at }`, where `at` is when the claim_ticket answer came
- * back. A session claimed again keeps its first claim.
+ * back.
  */
 export function claims(transcript) {
   const pending = new Set();
@@ -93,7 +91,6 @@ export function claims(transcript) {
         continue;
       }
       const sessionId = id.toLowerCase();
-      if (found.some((one) => one.sessionId === sessionId)) continue;
       found.push({ sessionId, at });
     }
   }
@@ -147,6 +144,10 @@ function turnOf(line) {
  * claim belong to no ticket and are left out.
  */
 export function usageBySession(logs, sessionClaims) {
+  const firstClaimAt = new Map();
+  for (const { sessionId, at } of sessionClaims) {
+    if (!firstClaimAt.has(sessionId)) firstClaimAt.set(sessionId, at);
+  }
   const ordered = [...sessionClaims].sort((a, b) => a.at - b.at);
   const owner = (at) => {
     let found = null;
@@ -178,7 +179,12 @@ export function usageBySession(logs, sessionClaims) {
     if (!claim) continue;
     let report = reports.get(claim.sessionId);
     if (!report) {
-      report = { ...claim, models: {}, lastTurnAt: claim.at };
+      report = {
+        sessionId: claim.sessionId,
+        at: firstClaimAt.get(claim.sessionId),
+        models: {},
+        lastTurnAt: turn.at,
+      };
       reports.set(claim.sessionId, report);
     }
     const sum = (report.models[turn.model] ??= {
@@ -243,37 +249,43 @@ export async function reportUsage({ input, env, fetch, readLogs: read }) {
   } catch {
     return 0;
   }
-  const claimed = claims(logs[0]).slice(-MAX_SESSIONS);
+  const claimed = claims(logs[0]);
   if (claimed.length === 0) return 0;
   const claudeSession = basename(String(input.transcript_path), '.jsonl');
-  let sent = 0;
-  for (const report of usageBySession(logs, claimed)) {
-    const names = Object.keys(report.models);
-    if (names.length === 0 || names.length > MAX_MODELS) continue;
-    try {
-      const res = await fetch(`${base}/v1/sessions/${report.sessionId}/usage`, {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${key}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          reportId: reportId(claudeSession, report.sessionId, report.at),
-          source: 'claude_hook',
-          models: report.models,
-          durationMs: Math.min(
-            2_147_483_647,
-            Math.max(0, report.lastTurnAt - report.at),
-          ),
-        }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      if (res.ok) sent += 1;
-    } catch {
-      // Fail open: the next stop sends the same totals again.
-    }
-  }
-  return sent;
+  // Start each request before waiting so timeouts overlap within the hook budget.
+  const results = await Promise.all(
+    usageBySession(logs, claimed).map(async (report) => {
+      const names = Object.keys(report.models);
+      if (names.length === 0 || names.length > MAX_MODELS) return false;
+      try {
+        const res = await fetch(
+          `${base}/v1/sessions/${report.sessionId}/usage`,
+          {
+            method: 'POST',
+            headers: {
+              authorization: `Bearer ${key}`,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({
+              reportId: reportId(claudeSession, report.sessionId, report.at),
+              source: 'claude_hook',
+              models: report.models,
+              durationMs: Math.min(
+                2_147_483_647,
+                Math.max(0, report.lastTurnAt - report.at),
+              ),
+            }),
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+          },
+        );
+        return res.ok;
+      } catch {
+        // Fail open: the next stop sends the same totals again.
+        return false;
+      }
+    }),
+  );
+  return results.filter(Boolean).length;
 }
 
 // Run as a program: the Stop event's JSON on stdin. It writes nothing.

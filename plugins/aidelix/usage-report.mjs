@@ -11,9 +11,8 @@
 // code, a path or the transcript. Aidelix prices them for estimates and
 // never bills them.
 //
-// The report id is a hash of the Claude Code session, the work session and
-// the first claim time, so each stop sends the same id with totals that only grow,
-// and Aidelix keeps one row for it: a turn is never counted twice.
+// The report id is a hash of the Claude Code session and the Aidelix work
+// session. Each stop updates the same row even if a subagent log was missing.
 // A fork keeps the copied claims for attribution and reports only its own turns.
 //
 // It fails open and stays quiet: no key, an unreadable transcript, a refused
@@ -218,10 +217,10 @@ export function usageBySession(logs, forkStartedAt = 0) {
   return [...reports.values()];
 }
 
-/** The same id for the same Claude Code session, work session and claim. */
-export function reportId(claudeSession, sessionId, at) {
+/** The same id for the same Claude Code session and Aidelix work session. */
+export function reportId(claudeSession, sessionId) {
   const digest = createHash('sha256')
-    .update(`${claudeSession}\n${sessionId}\n${at}`)
+    .update(`${claudeSession}\n${sessionId}`)
     .digest('hex');
   return `claude:${digest.slice(0, 40)}`;
 }
@@ -306,7 +305,7 @@ export async function reportUsage({ input, env, fetch, readLogs: read }) {
               'content-type': 'application/json',
             },
             body: JSON.stringify({
-              reportId: reportId(claudeSession, report.sessionId, report.at),
+              reportId: reportId(claudeSession, report.sessionId),
               source: 'claude_hook',
               models: report.models,
               durationMs: Math.min(

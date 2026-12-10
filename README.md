@@ -116,8 +116,9 @@ subagents' logs on your machine and, for each work session the agent
 opened with `claim_ticket`, sends Aidelix only numbers: per model, the
 input, output, cache-read and cache-write token counts of the turns after
 the claim. Never a prompt, a reply, code, a file path or the transcript.
-Aidelix prices them for estimates and never bills them. It runs in the
-background, gives up after a few seconds and never holds the stop. Set
+Aidelix prices them for estimates and never bills them. Claude Code waits
+for the report before stopping, including in scripted runs. Each request
+times out after five seconds, and the hook has a ten-second limit. Set
 `AIDELIX_REPORT_USAGE=0` to turn it off.
 
 ## Other agents

@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -18,6 +24,22 @@ const KEY = 'ait_0123456789abcdef_secretsecretsecretsecretsecretsecretsecr';
 const ENV = { AIDELIX_URL: 'http://api.test/', AIDELIX_API_KEY: KEY };
 const S1 = '11111111-1111-4111-8111-111111111111';
 const S2 = '22222222-2222-4222-8222-222222222222';
+
+it('waits for the usage uploader on Stop within a bounded hook timeout', () => {
+  const { hooks } = JSON.parse(
+    readFileSync(
+      new URL('../plugins/aidelix/hooks/hooks.json', import.meta.url),
+    ),
+  );
+  const uploader = hooks.Stop.flatMap(({ hooks }) => hooks).find(
+    ({ command }) => command.includes('/usage-report.mjs'),
+  );
+  expect(uploader).toBeDefined();
+  expect(uploader.async ?? false).toBe(false);
+  expect(uploader.asyncRewake ?? false).toBe(false);
+  expect(uploader.timeout).toBeGreaterThan(0);
+  expect(uploader.timeout).toBeLessThanOrEqual(10);
+});
 
 const claimUse = (id, ticket, timestamp = '2026-11-23T15:00:00Z') =>
   JSON.stringify({
@@ -204,7 +226,7 @@ describe('reportUsage', () => {
     expect(calls[0].init.headers.authorization).toBe(`Bearer ${KEY}`);
     const body = JSON.parse(calls[0].init.body);
     expect(body).toEqual({
-      reportId: reportId('claude-1', S1, Date.parse('2026-11-23T15:00:00Z')),
+      reportId: reportId('claude-1', S1),
       source: 'claude_hook',
       models: {
         'claude-opus-5-5': {
@@ -288,6 +310,29 @@ describe('reportUsage', () => {
     },
   );
 
+  it('keeps the same report id when the log of an earlier subagent claim is missing', async () => {
+    const model = 'claude-opus-5-5';
+    const subagent = [
+      claimUse('sub', 'AIT-1', '2026-11-23T14:59:00Z'),
+      claimResult('sub', '2026-11-23T14:59:01Z', S1),
+      turn('s1', '2026-11-23T14:59:02Z', model, { output_tokens: 7 }),
+    ].join('\n');
+    const { calls, fetch } = fakeFetch();
+    const send = (logs) =>
+      reportUsage({ input, env: ENV, fetch, readLogs: () => logs });
+
+    await expect(send([transcript])).resolves.toBe(1);
+    await expect(send([transcript, subagent])).resolves.toBe(1);
+    await expect(send([transcript])).resolves.toBe(1);
+
+    const [first, complete, repeat] = calls.map(({ init }) =>
+      JSON.parse(init.body),
+    );
+    expect(complete.reportId).toBe(first.reportId);
+    expect(complete.models[model].outputTokens).toBe(12);
+    expect(repeat).toEqual(first);
+  });
+
   it.each([true, false])(
     'reports a subagent claim independently (parent claimed: %s)',
     async (parentClaimed) => {
@@ -349,9 +394,7 @@ describe('reportUsage', () => {
       JSON.parse(
         calls.find(({ url }) => url.endsWith(`/${session}/usage`)).init.body,
       );
-    expect(bodyFor(S1).reportId).toBe(
-      reportId('claude-1', S1, Date.parse('2026-11-23T15:00:00Z')),
-    );
+    expect(bodyFor(S1).reportId).toBe(reportId('claude-1', S1));
     expect(bodyFor(S1).models['claude-opus-5-5'].outputTokens).toBe(17);
     expect(bodyFor(S2).models['claude-opus-5-5'].outputTokens).toBe(8);
   });

@@ -94,17 +94,14 @@ describe('claims', () => {
 });
 
 describe('usageBySession', () => {
-  const sessionClaims = [
-    { sessionId: S1, at: Date.parse('2026-11-23T15:00:00Z') },
-    { sessionId: S2, at: Date.parse('2026-11-23T16:00:00Z') },
-  ];
-
   it('gives each turn to the session claimed last before it, once per reply', () => {
     const main = [
       turn('m0', '2026-11-23T14:00:00Z', 'claude-opus-5-5', {
         input_tokens: 999,
         output_tokens: 999,
       }),
+      claimUse('c1', 'AIT-1', '2026-11-23T14:59:59Z'),
+      claimResult('c1', '2026-11-23T15:00:00Z', S1),
       turn('m1', '2026-11-23T15:10:00Z', 'claude-opus-5-5', {
         input_tokens: 10,
         output_tokens: 1,
@@ -117,6 +114,8 @@ describe('usageBySession', () => {
         cache_creation_input_tokens: 30,
         cache_creation: { ephemeral_1h_input_tokens: 10 },
       }),
+      claimUse('c2', 'AIT-2', '2026-11-23T15:59:59Z'),
+      claimResult('c2', '2026-11-23T16:00:00Z', S2),
       turn('m2', '2026-11-23T16:30:00Z', 'claude-opus-5-5', {
         input_tokens: 5,
         output_tokens: 5,
@@ -129,16 +128,16 @@ describe('usageBySession', () => {
       input_tokens: 3,
       output_tokens: 4,
     });
-    const reports = usageBySession([main, sub], sessionClaims);
+    const reports = usageBySession([main, sub]);
     expect(reports).toEqual([
       {
         sessionId: S1,
         at: Date.parse('2026-11-23T15:00:00Z'),
-        lastTurnAt: Date.parse('2026-11-23T15:20:00Z'),
+        lastTurnAt: Date.parse('2026-11-23T15:59:59Z'),
         models: {
           'claude-opus-5-5': {
-            inputTokens: 10,
-            outputTokens: 20,
+            inputTokens: 11,
+            outputTokens: 21,
             cacheReadTokens: 0,
             cacheWriteTokens: 30,
             cacheWrite1hTokens: 10,
@@ -220,6 +219,45 @@ describe('reportUsage', () => {
     for (const word of ['secret reply', 'AIT-1', '/home/me', 'claude-1'])
       expect(text).not.toContain(word);
   });
+
+  it.each([true, false])(
+    'reports a subagent claim independently (parent claimed: %s)',
+    async (parentClaimed) => {
+      const model = 'claude-opus-5-5';
+      const parentTurn = turn('p2', '2026-11-23T15:02:00Z', model, {
+        output_tokens: 13,
+      });
+      const main = parentClaimed
+        ? [transcript, parentTurn].join('\n')
+        : parentTurn;
+      const sub = [
+        claimUse('sub-claim', 'AIT-2', '2026-11-23T15:00:59Z'),
+        claimResult('sub-claim', '2026-11-23T15:01:00Z', S2),
+        turn('s1', '2026-11-23T15:01:10Z', model, { output_tokens: 7 }),
+      ].join('\n');
+      const { calls, fetch } = fakeFetch();
+      const sent = await reportUsage({
+        input,
+        env: ENV,
+        fetch,
+        readLogs: () => [main, sub],
+      });
+      expect(sent).toBe(parentClaimed ? 2 : 1);
+      expect(
+        Object.fromEntries(
+          calls.map(({ url, init }) => [
+            url,
+            JSON.parse(init.body).models[model].outputTokens,
+          ]),
+        ),
+      ).toEqual({
+        ...(parentClaimed && {
+          [`http://api.test/v1/sessions/${S1}/usage`]: 19,
+        }),
+        [`http://api.test/v1/sessions/${S2}/usage`]: 7,
+      });
+    },
+  );
 
   it('counts turns after a return against the earlier session under its original report id', async () => {
     const { calls, fetch } = fakeFetch();

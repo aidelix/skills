@@ -4,7 +4,8 @@
 // Run by the plugin's Stop hook. It reads the session's own transcript and
 // its subagents' logs on this machine, finds each Aidelix work session the
 // agent opened with claim_ticket, and gives every assistant turn after a
-// claim to the work session claimed last before it. For each work session it
+// claim to the work session claimed last in that log before the turn, falling
+// back to the main log while a subagent has no claim. For each work session it
 // sends only numbers to `POST /v1/sessions/:id/usage`: per model, the input,
 // output, cache-read and cache-write token counts. Never a prompt, a reply,
 // code, a path or the transcript. Aidelix prices them for estimates and
@@ -139,30 +140,36 @@ function turnOf(line) {
 
 /**
  * Each work session's token totals by model, from the logs: a turn belongs
- * to the session claimed last before it, and a reply Claude Code wrote over
- * several lines counts once, by its message id. Turns before the first
- * claim belong to no ticket and are left out.
+ * to the session claimed last before it in its own log, or the main log's
+ * active session if there is no local claim. A reply Claude Code wrote over
+ * several lines counts once, by its message id.
  */
-export function usageBySession(logs, sessionClaims) {
+export function usageBySession(logs) {
+  const claimsByLog = logs.map((log) =>
+    claims(log).sort((a, b) => a.at - b.at),
+  );
+  const mainClaims = claimsByLog[0] ?? [];
   const firstClaimAt = new Map();
-  for (const { sessionId, at } of sessionClaims) {
-    if (!firstClaimAt.has(sessionId)) firstClaimAt.set(sessionId, at);
-  }
-  const ordered = [...sessionClaims].sort((a, b) => a.at - b.at);
-  const owner = (at) => {
-    let found = null;
-    for (const claim of ordered) {
-      if (claim.at <= at) found = claim;
-      else break;
+  for (const logClaims of claimsByLog) {
+    for (const { sessionId, at } of logClaims) {
+      firstClaimAt.set(
+        sessionId,
+        Math.min(at, firstClaimAt.get(sessionId) ?? at),
+      );
     }
-    return found;
-  };
+  }
   const byId = new Map();
   const anonymous = [];
-  for (const log of logs) {
+  for (const [index, log] of logs.entries()) {
+    const logClaims = claimsByLog[index];
     for (const line of log.split('\n')) {
       const turn = turnOf(line);
       if (!turn) continue;
+      const precedesTurn = (claim) => claim.at <= turn.at;
+      const claim =
+        logClaims.findLast(precedesTurn) ?? mainClaims.findLast(precedesTurn);
+      if (!claim) continue;
+      turn.sessionId = claim.sessionId;
       if (turn.id === null) {
         anonymous.push(turn);
         continue;
@@ -175,17 +182,16 @@ export function usageBySession(logs, sessionClaims) {
   }
   const reports = new Map();
   for (const turn of [...byId.values(), ...anonymous]) {
-    const claim = owner(turn.at);
-    if (!claim) continue;
-    let report = reports.get(claim.sessionId);
+    const { sessionId } = turn;
+    let report = reports.get(sessionId);
     if (!report) {
       report = {
-        sessionId: claim.sessionId,
-        at: firstClaimAt.get(claim.sessionId),
+        sessionId,
+        at: firstClaimAt.get(sessionId),
         models: {},
         lastTurnAt: turn.at,
       };
-      reports.set(claim.sessionId, report);
+      reports.set(sessionId, report);
     }
     const sum = (report.models[turn.model] ??= {
       inputTokens: 0,
@@ -249,12 +255,10 @@ export async function reportUsage({ input, env, fetch, readLogs: read }) {
   } catch {
     return 0;
   }
-  const claimed = claims(logs[0]);
-  if (claimed.length === 0) return 0;
   const claudeSession = basename(String(input.transcript_path), '.jsonl');
   // Start each request before waiting so timeouts overlap within the hook budget.
   const results = await Promise.all(
-    usageBySession(logs, claimed).map(async (report) => {
+    usageBySession(logs).map(async (report) => {
       const names = Object.keys(report.models);
       if (names.length === 0 || names.length > MAX_MODELS) return false;
       try {

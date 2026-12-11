@@ -280,9 +280,13 @@ export function readLogs(transcriptPath, read = readFileSync) {
       let seen = Date.now();
       try {
         seen = statSync(helperLedger).birthtimeMs || seen;
-        for (const sessionId of readdirSync(helperLedger)) {
+        const entries = readdirSync(helperLedger);
+        for (const sessionId of entries) {
           if (UUID.test(sessionId)) missingSessions.add(sessionId);
         }
+        // Once the ledger records all known contributors, only those work
+        // sessions can lose usage when this helper is absent.
+        if (entries.includes('.complete')) continue;
       } catch {
         // The ledger entry is gone too: treat the helper as noticed now.
       }
@@ -342,17 +346,16 @@ function turnFingerprints(transcript) {
 }
 
 // Keep enough local evidence to identify copied turns after the source log
-// is deleted. The snapshot contains hashes and the source file's creation
-// time only. Replace it atomically so a sibling never reads a partial copy.
-function saveTurnHistory(path, birth, fingerprints) {
+// is deleted. The snapshot contains hashes of its own turns and its creation
+// time, if known. Replace it atomically so a sibling never reads a partial copy.
+function saveTurnHistory(path, birth, hashes) {
   const history = `${path}${TURN_HISTORY_SUFFIX}`;
   const temporary = `${history}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(
-      temporary,
-      JSON.stringify({ birth, hashes: [...fingerprints.keys()] }),
-      { flag: 'wx', mode: 0o600 },
-    );
+    writeFileSync(temporary, JSON.stringify({ birth, hashes }), {
+      flag: 'wx',
+      mode: 0o600,
+    });
     renameSync(temporary, history);
   } catch {
     try {
@@ -363,11 +366,25 @@ function saveTurnHistory(path, birth, fingerprints) {
   }
 }
 
-// Unmarked forks need a matching turn from an older transcript. File age
-// alone would also match restored or moved transcripts.
+function readTurnHistory(path) {
+  try {
+    const snapshot = parse(readFileSync(path, 'utf8'));
+    return Array.isArray(snapshot?.hashes) ? snapshot : null;
+  } catch {
+    return null;
+  }
+}
+
+// An unmarked fork needs a matching turn from an older transcript. When
+// creation time is unavailable, use a saved report history as evidence.
 function inferForkStart(path, birth, fingerprints) {
   try {
-    if (![...fingerprints.values()].some((at) => at < birth)) return 0;
+    if (
+      fingerprints.size === 0 ||
+      (birth && ![...fingerprints.values()].some((at) => at < birth))
+    ) {
+      return 0;
+    }
 
     const dir = dirname(path);
     const ownName = basename(path);
@@ -378,20 +395,23 @@ function inferForkStart(path, birth, fingerprints) {
       try {
         let hashes;
         if (name.endsWith(TURN_HISTORY_SUFFIX)) {
-          const snapshot = parse(readFileSync(other, 'utf8'));
-          if (!(snapshot?.birth > 0 && snapshot.birth < birth)) continue;
-          if (!Array.isArray(snapshot.hashes)) continue;
+          const snapshot = readTurnHistory(other);
+          if (!snapshot || (birth && snapshot.birth >= birth)) continue;
           hashes = snapshot.hashes;
-        } else if (name.endsWith('.jsonl')) {
+        } else if (birth && name.endsWith('.jsonl')) {
           const stat = statSync(other);
-          if (!stat.isFile() || stat.birthtimeMs >= birth) continue;
+          if (
+            !stat.isFile() ||
+            !(stat.birthtimeMs > 0 && stat.birthtimeMs < birth)
+          )
+            continue;
           hashes = turnFingerprints(readFileSync(other, 'utf8')).keys();
         } else {
           continue;
         }
         for (const hash of hashes) {
           const at = fingerprints.get(hash);
-          if (at !== undefined && at < birth)
+          if (at !== undefined && (!birth || at < birth))
             boundary = Math.max(boundary, at + 1);
         }
       } catch {
@@ -429,23 +449,49 @@ export async function reportUsage({
   const claudeSession = basename(path, '.jsonl');
   let birth = 0;
   try {
-    birth = statSync(path).birthtimeMs;
+    birth = Math.max(0, statSync(path).birthtimeMs) || 0;
   } catch {
     // A transcript can be removed between reads.
   }
-  const fingerprints = birth > 0 ? turnFingerprints(logs[0]) : new Map();
+  const fingerprints = turnFingerprints(logs[0]);
+  const history = readTurnHistory(`${path}${TURN_HISTORY_SUFFIX}`);
+  const alreadyReported = history?.hashes.some((hash) =>
+    fingerprints.has(hash),
+  );
   const forkStartedAt =
-    readForkStart(path) || inferForkStart(path, birth, fingerprints);
-  const helpersBySession = new Map();
+    readForkStart(path) ||
+    (alreadyReported ? 0 : inferForkStart(path, birth, fingerprints));
+  const sessionsByHelper = new Map(
+    [...(logs.helperLedgers?.values() ?? [])].map((ledger) => [
+      ledger,
+      new Set(),
+    ]),
+  );
   const reports = usageBySession(logs, forkStartedAt, (sessionId, index) => {
     const ledger = logs.helperLedgers?.get(index);
-    if (!ledger) return;
-    if (!helpersBySession.has(sessionId))
-      helpersBySession.set(sessionId, new Set());
-    helpersBySession.get(sessionId).add(ledger);
+    sessionsByHelper.get(ledger)?.add(sessionId);
   });
   if (reports.length > 0 && fingerprints.size > 0) {
-    saveTurnHistory(path, birth, fingerprints);
+    const hashes = [...fingerprints]
+      .filter(([, at]) => at >= forkStartedAt)
+      .map(([hash]) => hash);
+    if (hashes.length > 0)
+      saveTurnHistory(
+        path,
+        (alreadyReported && history.birth) || birth,
+        hashes,
+      );
+  }
+  try {
+    for (const [ledger, sessionIds] of sessionsByHelper) {
+      for (const sessionId of sessionIds) {
+        mkdirSync(join(ledger, sessionId), { mode: 0o700, recursive: true });
+      }
+      mkdirSync(join(ledger, '.complete'), { mode: 0o700, recursive: true });
+    }
+  } catch {
+    // A report may advance only after its helper contributions are recorded.
+    return 0;
   }
   // Start each request before waiting so timeouts overlap within the hook budget.
   const results = await Promise.all(
@@ -456,12 +502,6 @@ export async function reportUsage({
       const names = Object.keys(report.models);
       if (names.length === 0 || names.length > MAX_MODELS) return false;
       try {
-        for (const ledger of helpersBySession.get(report.sessionId) ?? []) {
-          mkdirSync(join(ledger, report.sessionId), {
-            mode: 0o700,
-            recursive: true,
-          });
-        }
         const res = await fetch(
           `${base}/v1/sessions/${report.sessionId}/usage`,
           {

@@ -5,11 +5,12 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   claims,
   readLogs,
@@ -17,6 +18,11 @@ import {
   reportUsage,
   usageBySession,
 } from '../plugins/aidelix/usage-report.mjs';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal();
+  return { ...fs, statSync: vi.fn(fs.statSync) };
+});
 
 // The plugin's usage report (AIT-1071): token counts by model for each
 // work session the agent claimed, from the session's own transcript.
@@ -310,13 +316,25 @@ describe('reportUsage', () => {
     },
   );
 
-  it.each([false, true])(
-    'keeps inherited claims without counting copied turns in an unmarked fork (source removed first: %s)',
-    async (removeBeforeStop) => {
+  it.each([
+    { removeBeforeStop: false, noCreationTime: false },
+    { removeBeforeStop: true, noCreationTime: false },
+    { removeBeforeStop: true, noCreationTime: true },
+  ])(
+    'counts only new turns in an unmarked fork (source removed: $removeBeforeStop, no creation time: $noCreationTime)',
+    async ({ removeBeforeStop, noCreationTime }) => {
       const dir = mkdtempSync(join(tmpdir(), 'aidelix-fork-'));
+      const fs = await vi.importActual('node:fs');
       try {
         const source = join(dir, 'original.jsonl');
         const fork = join(dir, 'fork.jsonl');
+        if (noCreationTime) {
+          statSync.mockImplementation((path) => {
+            const stat = fs.statSync(path);
+            if (path === source || path === fork) stat.birthtimeMs = 0;
+            return stat;
+          });
+        }
         const model = 'claude-opus-5-5';
         const { calls, fetch } = fakeFetch();
         const send = (path) =>
@@ -354,6 +372,7 @@ describe('reportUsage', () => {
         expect(branch.reportId).toBe(reportId('fork', S1));
         expect(branch.models[model].outputTokens).toBe(7);
       } finally {
+        statSync.mockImplementation(fs.statSync);
         rmSync(dir, { recursive: true, force: true });
       }
     },
@@ -469,32 +488,35 @@ describe('reportUsage', () => {
       const path = join(dir, 'main.jsonl');
       const helpers = join(dir, 'main', 'subagents');
       mkdirSync(helpers, { recursive: true });
-      writeFileSync(join(helpers, 'gone.jsonl'), '');
-      writeFileSync(path, transcript);
-      const { fetch } = fakeFetch();
-      await reportUsage({ input: { transcript_path: path }, env: ENV, fetch });
+      writeFileSync(
+        join(helpers, 'gone.jsonl'),
+        turn('helper', '2026-11-23T15:05:00Z', model, { output_tokens: 7 }),
+      );
+      const main = [
+        transcript,
+        claimUse('n1', 'AIT-9', '2026-11-23T15:10:00Z'),
+        claimResult('n1', '2026-11-23T15:10:01Z', S2),
+        turn('n2', '2026-11-23T15:10:10Z', model, { output_tokens: 5 }),
+      ].join('\n');
+      const { calls, fetch } = fakeFetch();
+      const send = () =>
+        reportUsage({ input: { transcript_path: path }, env: ENV, fetch });
+      writeFileSync(path, main);
+      await expect(send()).resolves.toBe(2);
       rmSync(helpers, { recursive: true });
 
-      const now = Date.now();
-      const at = (ms) => new Date(now + ms).toISOString();
       writeFileSync(
         path,
         [
-          transcript,
-          claimUse('n1', 'AIT-9', at(1000)),
-          claimResult('n1', at(2000), S2),
-          turn('n2', at(3000), model, { output_tokens: 9 }),
+          main,
+          turn('n3', '2026-11-23T15:10:20Z', model, { output_tokens: 8 }),
         ].join('\n'),
       );
-      const { calls, fetch: next } = fakeFetch();
-      await expect(
-        reportUsage({
-          input: { transcript_path: path },
-          env: ENV,
-          fetch: next,
-        }),
-      ).resolves.toBe(1);
-      expect(calls[0].url).toBe(`http://api.test/v1/sessions/${S2}/usage`);
+      await expect(send()).resolves.toBe(1);
+      expect(JSON.parse(calls[2].init.body).models[model].outputTokens).toBe(
+        13,
+      );
+      expect(calls[2].url).toBe(`http://api.test/v1/sessions/${S2}/usage`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

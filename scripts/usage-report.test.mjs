@@ -398,6 +398,65 @@ describe('reportUsage', () => {
     }
   });
 
+  it('keeps a helper on the ticket that was claimed when it launched', async () => {
+    const model = 'claude-opus-5-5';
+    const main = [
+      claimUse('c1', 'AIT-1', '2026-11-23T15:00:00Z'),
+      claimResult('c1', '2026-11-23T15:00:01Z', S1),
+      claimUse('c2', 'AIT-2', '2026-11-23T15:09:59Z'),
+      claimResult('c2', '2026-11-23T15:10:00Z', S2),
+    ].join('\n');
+    const helper = [
+      turn('h1', '2026-11-23T15:05:00Z', model, { output_tokens: 3 }),
+      turn('h2', '2026-11-23T15:15:00Z', model, { output_tokens: 4 }),
+    ].join('\n');
+    const bySession = Object.fromEntries(
+      usageBySession([main, helper]).map((r) => [
+        r.sessionId,
+        r.models[model].outputTokens,
+      ]),
+    );
+    expect(bySession).toEqual({ [S1]: 7 });
+  });
+
+  it('keeps reporting other tickets after a recorded helper log is deleted', async () => {
+    const model = 'claude-opus-5-5';
+    const dir = mkdtempSync(join(tmpdir(), 'aidelix-usage-'));
+    try {
+      const path = join(dir, 'main.jsonl');
+      const helpers = join(dir, 'main', 'subagents');
+      mkdirSync(helpers, { recursive: true });
+      writeFileSync(join(helpers, 'gone.jsonl'), '');
+      writeFileSync(path, transcript);
+      const { fetch } = fakeFetch();
+      await reportUsage({ input: { transcript_path: path }, env: ENV, fetch });
+      rmSync(helpers, { recursive: true });
+
+      const now = Date.now();
+      const at = (ms) => new Date(now + ms).toISOString();
+      writeFileSync(
+        path,
+        [
+          transcript,
+          claimUse('n1', 'AIT-9', at(1000)),
+          claimResult('n1', at(2000), S2),
+          turn('n2', at(3000), model, { output_tokens: 9 }),
+        ].join('\n'),
+      );
+      const { calls, fetch: next } = fakeFetch();
+      await expect(
+        reportUsage({
+          input: { transcript_path: path },
+          env: ENV,
+          fetch: next,
+        }),
+      ).resolves.toBe(1);
+      expect(calls[0].url).toBe(`http://api.test/v1/sessions/${S2}/usage`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.each([true, false])(
     'reports a subagent claim independently (parent claimed: %s)',
     async (parentClaimed) => {

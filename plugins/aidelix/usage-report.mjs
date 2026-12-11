@@ -169,12 +169,27 @@ export function usageBySession(logs, forkStartedAt = 0) {
   const anonymous = [];
   for (const [index, log] of logs.entries()) {
     const logClaims = claimsByLog[index];
+    // A helper falls back to the main claim active when it was launched, so a
+    // later switch of ticket in the main conversation does not move its work.
+    let launchedAt = Infinity;
+    if (index > 0) {
+      for (const line of log.split('\n')) {
+        const at = Date.parse(String(parse(line)?.timestamp));
+        if (!Number.isNaN(at)) {
+          launchedAt = at;
+          break;
+        }
+      }
+    }
     for (const line of log.split('\n')) {
       const turn = turnOf(line);
       if (!turn || turn.at < forkStartedAt) continue;
       const precedesTurn = (claim) => claim.at <= turn.at;
       const claim =
-        logClaims.findLast(precedesTurn) ?? mainClaims.findLast(precedesTurn);
+        logClaims.findLast(precedesTurn) ??
+        mainClaims.findLast(
+          (c) => c.at <= turn.at && (index === 0 || c.at <= launchedAt),
+        );
       if (!claim) continue;
       turn.sessionId = claim.sessionId;
       if (turn.id === null) {
@@ -247,7 +262,21 @@ export function readLogs(transcriptPath, read = readFileSync) {
   const known = new Set(logNames(ledger));
   const allNames = [...new Set([...names, ...known])].sort();
   for (const name of allNames) {
-    logs.push(read(join(folder, name), 'utf8'));
+    try {
+      logs.push(read(join(folder, name), 'utf8'));
+    } catch (error) {
+      if (names.includes(name)) throw error;
+      // A helper log that was deleted for good: keep reporting, but not the
+      // sessions that could include it (those claimed before it was noticed).
+      logs.push('');
+      let seen = Date.now();
+      try {
+        seen = statSync(join(ledger, name)).birthtimeMs || seen;
+      } catch {
+        // The ledger entry is gone too: treat the helper as noticed now.
+      }
+      logs.missingSince = Math.max(logs.missingSince ?? 0, seen);
+    }
   }
   if (names.length > 0) {
     mkdirSync(ledger, { recursive: true, mode: 0o700 });
@@ -317,6 +346,13 @@ function inferForkStart(path, transcript) {
         // A neighboring transcript might have been removed or be unreadable.
       }
     }
+    // The original may already be gone: copied turns that predate this file
+    // are still a copy, so the newest of them bounds the inherited history.
+    if (boundary === 0) {
+      for (const key of candidates) {
+        boundary = Math.max(boundary, JSON.parse(key)[1] + 1);
+      }
+    }
     if (boundary > 0) recordForkStart(path, boundary);
     return boundary;
   } catch {
@@ -351,6 +387,8 @@ export async function reportUsage({
   // Start each request before waiting so timeouts overlap within the hook budget.
   const results = await Promise.all(
     usageBySession(logs, forkStartedAt).map(async (report) => {
+      // A deleted helper log makes totals for older sessions incomplete.
+      if (logs.missingSince && report.at <= logs.missingSince) return false;
       const names = Object.keys(report.models);
       if (names.length === 0 || names.length > MAX_MODELS) return false;
       try {

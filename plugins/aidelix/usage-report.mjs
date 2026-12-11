@@ -12,7 +12,7 @@
 // never bills them.
 //
 // The report id is a hash of the Claude Code session and the Aidelix work
-// session. Each stop updates the same row even if a subagent log was missing.
+// session. Each stop updates the same row when all known logs can be read.
 // A fork keeps the copied claims for attribution and reports only its own turns.
 //
 // It fails open and stays quiet: no key, an unreadable transcript, a refused
@@ -23,12 +23,14 @@
 
 import { createHash } from 'node:crypto';
 import {
+  mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config } from './bridge.mjs';
 
@@ -225,21 +227,34 @@ export function reportId(claudeSession, sessionId) {
   return `claude:${digest.slice(0, 40)}`;
 }
 
-/** The transcript and its subagents' logs, which may be missing. */
+function logNames(folder) {
+  try {
+    return readdirSync(folder).filter((name) => name.endsWith('.jsonl'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return [];
+  }
+}
+
+/** The transcript and its subagents' logs, or an error if one is missing. */
 export function readLogs(transcriptPath, read = readFileSync) {
   const logs = [read(transcriptPath, 'utf8')];
   const folder = join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents');
-  let names = [];
-  try {
-    names = readdirSync(folder).filter((name) => name.endsWith('.jsonl'));
-  } catch {
-    names = [];
+  // Remember filenames only, beside the transcript so they survive removal
+  // of the entire subagent folder. Never submit a partial cumulative total.
+  const ledger = `${transcriptPath}.aidelix-usage-logs`;
+  const names = logNames(folder);
+  const known = new Set(logNames(ledger));
+  const allNames = [...new Set([...names, ...known])].sort();
+  for (const name of allNames) {
+    logs.push(read(join(folder, name), 'utf8'));
   }
-  for (const name of names.sort()) {
-    try {
-      logs.push(read(join(folder, name), 'utf8'));
-    } catch {
-      // A log that vanished mid-read counts as empty.
+  if (names.length > 0) {
+    mkdirSync(ledger, { recursive: true, mode: 0o700 });
+    for (const name of names) {
+      if (!known.has(name)) {
+        mkdirSync(join(ledger, name), { recursive: true, mode: 0o700 });
+      }
     }
   }
   return logs;
@@ -258,13 +273,9 @@ function readForkStart(transcriptPath) {
   }
 }
 
-// --fork-session can copy turns without a forkedFrom marker. Record the
-// boundary before the first new turn and retain it across later resumes.
-function recordForkStart(input) {
-  const path = input.transcript_path;
-  if (input.source !== 'fork' || typeof path !== 'string' || !path) return;
+function recordForkStart(path, at) {
   try {
-    writeFileSync(forkStartPath(path), String(Date.now()), {
+    writeFileSync(forkStartPath(path), String(at), {
       flag: 'wx',
       mode: 0o600,
     });
@@ -273,11 +284,56 @@ function recordForkStart(input) {
   }
 }
 
+// Older Claude Code versions can copy history without marking the turns
+// or notifying SessionStart for the new transcript. Only a turn that
+// predates this file and also exists in an older transcript proves a copy.
+function inferForkStart(path, transcript) {
+  try {
+    const birth = statSync(path).birthtimeMs;
+    if (birth <= 0) return 0;
+    const turnKey = ({ id, at }) => JSON.stringify([id, at]);
+    const candidates = new Set();
+    for (const line of transcript.split('\n')) {
+      const turn = turnOf(line);
+      if (turn?.id && turn.at < birth) candidates.add(turnKey(turn));
+    }
+    if (candidates.size === 0) return 0;
+
+    const dir = dirname(path);
+    let boundary = 0;
+    for (const name of logNames(dir)) {
+      if (name === basename(path)) continue;
+      const other = join(dir, name);
+      try {
+        const stat = statSync(other);
+        if (!stat.isFile() || stat.birthtimeMs >= birth) continue;
+        for (const line of readFileSync(other, 'utf8').split('\n')) {
+          const turn = turnOf(line);
+          if (turn?.id && candidates.has(turnKey(turn))) {
+            boundary = Math.max(boundary, turn.at + 1);
+          }
+        }
+      } catch {
+        // A neighboring transcript might have been removed or be unreadable.
+      }
+    }
+    if (boundary > 0) recordForkStart(path, boundary);
+    return boundary;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Sends each work session's report. Returns how many were sent; never
  * throws for a request that fails.
  */
-export async function reportUsage({ input, env, fetch, readLogs: read }) {
+export async function reportUsage({
+  input,
+  env,
+  fetch,
+  readLogs: read = readLogs,
+}) {
   if (env.AIDELIX_REPORT_USAGE?.trim() === '0') return 0;
   const { endpoint, key } = config(env);
   if (!key || !input?.transcript_path) return 0;
@@ -289,7 +345,9 @@ export async function reportUsage({ input, env, fetch, readLogs: read }) {
     return 0;
   }
   const claudeSession = basename(String(input.transcript_path), '.jsonl');
-  const forkStartedAt = readForkStart(input.transcript_path);
+  const forkStartedAt =
+    readForkStart(input.transcript_path) ||
+    inferForkStart(input.transcript_path, logs[0]);
   // Start each request before waiting so timeouts overlap within the hook budget.
   const results = await Promise.all(
     usageBySession(logs, forkStartedAt).map(async (report) => {
@@ -329,7 +387,7 @@ export async function reportUsage({ input, env, fetch, readLogs: read }) {
   return results.filter(Boolean).length;
 }
 
-// Run as a program: the Stop event's JSON on stdin. It writes nothing.
+// Run as a program with the hook event's JSON on stdin.
 const main = process.argv[1] && pathToFileURL(realpathSync(process.argv[1]));
 if (main && import.meta.url === main.href) {
   let raw = '';
@@ -343,14 +401,16 @@ if (main && import.meta.url === main.href) {
       return;
     }
     if (input?.hook_event_name === 'SessionStart') {
-      recordForkStart(input);
+      const path = input.transcript_path;
+      if (input.source === 'fork' && typeof path === 'string' && path) {
+        recordForkStart(path, Date.now());
+      }
       return;
     }
     await reportUsage({
       input,
       env: process.env,
       fetch: globalThis.fetch,
-      readLogs: (path) => readLogs(path),
     });
   });
 }

@@ -310,27 +310,92 @@ describe('reportUsage', () => {
     },
   );
 
-  it('keeps the same report id when the log of an earlier subagent claim is missing', async () => {
+  it('keeps inherited claims without counting copied turns in an unmarked fork', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aidelix-fork-'));
+    try {
+      const source = join(dir, 'original.jsonl');
+      const fork = join(dir, 'fork.jsonl');
+      const model = 'claude-opus-5-5';
+      const { calls, fetch } = fakeFetch();
+      const send = (path) =>
+        reportUsage({
+          input: { transcript_path: path },
+          env: ENV,
+          fetch,
+        });
+
+      writeFileSync(source, transcript);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      writeFileSync(fork, transcript);
+      await expect(send(fork)).resolves.toBe(0);
+      await expect(send(source)).resolves.toBe(1);
+
+      rmSync(source);
+      const newTurn = turn('new', new Date().toISOString(), model, {
+        output_tokens: 7,
+      });
+      writeFileSync(fork, [transcript, newTurn].join('\n'));
+      await expect(send(fork)).resolves.toBe(1);
+
+      const [original, branch] = calls.map(({ init }) => JSON.parse(init.body));
+      expect(calls[1].url).toBe(calls[0].url);
+      expect(original.reportId).toBe(reportId('original', S1));
+      expect(original.models[model].outputTokens).toBe(5);
+      expect(branch.reportId).toBe(reportId('fork', S1));
+      expect(branch.models[model].outputTokens).toBe(7);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves reported helper usage if the main log grows while the helper is missing', async () => {
     const model = 'claude-opus-5-5';
     const subagent = [
       claimUse('sub', 'AIT-1', '2026-11-23T14:59:00Z'),
       claimResult('sub', '2026-11-23T14:59:01Z', S1),
       turn('s1', '2026-11-23T14:59:02Z', model, { output_tokens: 7 }),
     ].join('\n');
-    const { calls, fetch } = fakeFetch();
-    const send = (logs) =>
-      reportUsage({ input, env: ENV, fetch, readLogs: () => logs });
+    const dir = mkdtempSync(join(tmpdir(), 'aidelix-usage-'));
+    try {
+      const path = join(dir, 'main.jsonl');
+      const helpers = join(dir, 'main', 'subagents');
+      const helper = join(helpers, 'helper.jsonl');
+      const { calls, fetch } = fakeFetch();
+      const send = () =>
+        reportUsage({
+          input: { transcript_path: path },
+          env: ENV,
+          fetch,
+        });
 
-    await expect(send([transcript])).resolves.toBe(1);
-    await expect(send([transcript, subagent])).resolves.toBe(1);
-    await expect(send([transcript])).resolves.toBe(1);
+      writeFileSync(path, transcript);
+      await expect(send()).resolves.toBe(1);
+      mkdirSync(helpers, { recursive: true });
+      writeFileSync(helper, subagent);
+      await expect(send()).resolves.toBe(1);
 
-    const [first, complete, repeat] = calls.map(({ init }) =>
-      JSON.parse(init.body),
-    );
-    expect(complete.reportId).toBe(first.reportId);
-    expect(complete.models[model].outputTokens).toBe(12);
-    expect(repeat).toEqual(first);
+      rmSync(helpers, { recursive: true });
+      const nextTurn = turn('m2', '2026-11-23T15:01:00Z', model, {
+        output_tokens: 20,
+      });
+      writeFileSync(path, [transcript, nextTurn].join('\n'));
+      await expect(send()).resolves.toBe(0);
+      expect(calls).toHaveLength(2);
+
+      mkdirSync(helpers, { recursive: true });
+      writeFileSync(helper, subagent);
+      await expect(send()).resolves.toBe(1);
+      const reports = calls.map(({ init }) => JSON.parse(init.body));
+      expect(reports.map((report) => report.reportId)).toEqual(
+        Array(3).fill(reportId('main', S1)),
+      );
+      const outputTotals = reports.map(
+        (report) => report.models[model].outputTokens,
+      );
+      expect(outputTotals).toEqual([5, 12, 32]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it.each([true, false])(

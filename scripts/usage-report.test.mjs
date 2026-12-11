@@ -416,7 +416,8 @@ describe('reportUsage', () => {
         r.models[model].outputTokens,
       ]),
     );
-    expect(bySession).toEqual({ [S1]: 7 });
+    // 3 + 4 from the helper, 1 from the main reply before the switch.
+    expect(bySession).toEqual({ [S1]: 8 });
   });
 
   it('keeps reporting other tickets after a recorded helper log is deleted', async () => {

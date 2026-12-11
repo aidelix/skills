@@ -346,13 +346,6 @@ function inferForkStart(path, transcript) {
         // A neighboring transcript might have been removed or be unreadable.
       }
     }
-    // The original may already be gone: copied turns that predate this file
-    // are still a copy, so the newest of them bounds the inherited history.
-    if (boundary === 0) {
-      for (const key of candidates) {
-        boundary = Math.max(boundary, JSON.parse(key)[1] + 1);
-      }
-    }
     if (boundary > 0) recordForkStart(path, boundary);
     return boundary;
   } catch {

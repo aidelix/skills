@@ -310,89 +310,131 @@ describe('reportUsage', () => {
     },
   );
 
-  it('keeps inherited claims without counting copied turns in an unmarked fork', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'aidelix-fork-'));
-    try {
-      const source = join(dir, 'original.jsonl');
-      const fork = join(dir, 'fork.jsonl');
-      const model = 'claude-opus-5-5';
-      const { calls, fetch } = fakeFetch();
-      const send = (path) =>
-        reportUsage({
-          input: { transcript_path: path },
-          env: ENV,
-          fetch,
+  it.each([false, true])(
+    'keeps inherited claims without counting copied turns in an unmarked fork (source removed first: %s)',
+    async (removeBeforeStop) => {
+      const dir = mkdtempSync(join(tmpdir(), 'aidelix-fork-'));
+      try {
+        const source = join(dir, 'original.jsonl');
+        const fork = join(dir, 'fork.jsonl');
+        const model = 'claude-opus-5-5';
+        const { calls, fetch } = fakeFetch();
+        const send = (path) =>
+          reportUsage({
+            input: { transcript_path: path },
+            env: ENV,
+            fetch,
+          });
+
+        writeFileSync(source, transcript);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        writeFileSync(fork, transcript);
+        if (removeBeforeStop) {
+          await expect(send(source)).resolves.toBe(1);
+          rmSync(source);
+          await expect(send(fork)).resolves.toBe(0);
+        } else {
+          await expect(send(fork)).resolves.toBe(0);
+          await expect(send(source)).resolves.toBe(1);
+          rmSync(source);
+        }
+
+        const newTurn = turn('new', new Date().toISOString(), model, {
+          output_tokens: 7,
         });
+        writeFileSync(fork, [transcript, newTurn].join('\n'));
+        await expect(send(fork)).resolves.toBe(1);
 
-      writeFileSync(source, transcript);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      writeFileSync(fork, transcript);
-      await expect(send(fork)).resolves.toBe(0);
-      await expect(send(source)).resolves.toBe(1);
+        const [original, branch] = calls.map(({ init }) =>
+          JSON.parse(init.body),
+        );
+        expect(calls[1].url).toBe(calls[0].url);
+        expect(original.reportId).toBe(reportId('original', S1));
+        expect(original.models[model].outputTokens).toBe(5);
+        expect(branch.reportId).toBe(reportId('fork', S1));
+        expect(branch.models[model].outputTokens).toBe(7);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
-      rmSync(source);
-      const newTurn = turn('new', new Date().toISOString(), model, {
-        output_tokens: 7,
-      });
-      writeFileSync(fork, [transcript, newTurn].join('\n'));
-      await expect(send(fork)).resolves.toBe(1);
+  it.each([false, true])(
+    'preserves reported helper usage while its log is missing (ticket reclaimed: %s)',
+    async (reclaim) => {
+      const model = 'claude-opus-5-5';
+      const subagent = [
+        claimUse('sub', 'AIT-1', '2026-11-23T14:59:00Z'),
+        claimResult('sub', '2026-11-23T14:59:01Z', S1),
+        turn('s1', '2026-11-23T14:59:02Z', model, { output_tokens: 7 }),
+      ].join('\n');
+      const dir = mkdtempSync(join(tmpdir(), 'aidelix-usage-'));
+      try {
+        const path = join(dir, 'main.jsonl');
+        const helpers = join(dir, 'main', 'subagents');
+        const helper = join(helpers, 'helper.jsonl');
+        const { calls, fetch } = fakeFetch();
+        const send = () =>
+          reportUsage({
+            input: { transcript_path: path },
+            env: ENV,
+            fetch,
+          });
 
-      const [original, branch] = calls.map(({ init }) => JSON.parse(init.body));
-      expect(calls[1].url).toBe(calls[0].url);
-      expect(original.reportId).toBe(reportId('original', S1));
-      expect(original.models[model].outputTokens).toBe(5);
-      expect(branch.reportId).toBe(reportId('fork', S1));
-      expect(branch.models[model].outputTokens).toBe(7);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+        writeFileSync(path, reclaim ? '' : transcript);
+        if (!reclaim) await expect(send()).resolves.toBe(1);
+        mkdirSync(helpers, { recursive: true });
+        writeFileSync(helper, subagent);
+        await expect(send()).resolves.toBe(1);
 
-  it('preserves reported helper usage if the main log grows while the helper is missing', async () => {
-    const model = 'claude-opus-5-5';
-    const subagent = [
-      claimUse('sub', 'AIT-1', '2026-11-23T14:59:00Z'),
-      claimResult('sub', '2026-11-23T14:59:01Z', S1),
-      turn('s1', '2026-11-23T14:59:02Z', model, { output_tokens: 7 }),
-    ].join('\n');
-    const dir = mkdtempSync(join(tmpdir(), 'aidelix-usage-'));
+        rmSync(helpers, { recursive: true });
+        const now = Date.now();
+        const at = (ms) => new Date(now + ms).toISOString();
+        const main = reclaim
+          ? [
+              claimUse('again', 'AIT-1', at(1000)),
+              claimResult('again', at(2000), S1),
+            ]
+          : [transcript];
+        const nextTurn = turn('m2', at(3000), model, {
+          output_tokens: 20,
+        });
+        writeFileSync(path, [...main, nextTurn].join('\n'));
+        await expect(send()).resolves.toBe(0);
+        expect(calls).toHaveLength(reclaim ? 1 : 2);
+
+        mkdirSync(helpers, { recursive: true });
+        writeFileSync(helper, subagent);
+        await expect(send()).resolves.toBe(1);
+        const reports = calls.map(({ init }) => JSON.parse(init.body));
+        expect(reports.map((report) => report.reportId)).toEqual(
+          Array(reclaim ? 2 : 3).fill(reportId('main', S1)),
+        );
+        const outputTotals = reports.map(
+          (report) => report.models[model].outputTokens,
+        );
+        expect(outputTotals).toEqual(reclaim ? [7, 27] : [5, 12, 32]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('keeps reporting a transcript recreated at its original path', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aidelix-restored-'));
     try {
       const path = join(dir, 'main.jsonl');
-      const helpers = join(dir, 'main', 'subagents');
-      const helper = join(helpers, 'helper.jsonl');
       const { calls, fetch } = fakeFetch();
       const send = () =>
-        reportUsage({
-          input: { transcript_path: path },
-          env: ENV,
-          fetch,
-        });
+        reportUsage({ input: { transcript_path: path }, env: ENV, fetch });
 
       writeFileSync(path, transcript);
       await expect(send()).resolves.toBe(1);
-      mkdirSync(helpers, { recursive: true });
-      writeFileSync(helper, subagent);
+      rmSync(path);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      writeFileSync(path, transcript);
       await expect(send()).resolves.toBe(1);
-
-      rmSync(helpers, { recursive: true });
-      const nextTurn = turn('m2', '2026-11-23T15:01:00Z', model, {
-        output_tokens: 20,
-      });
-      writeFileSync(path, [transcript, nextTurn].join('\n'));
-      await expect(send()).resolves.toBe(0);
-      expect(calls).toHaveLength(2);
-
-      mkdirSync(helpers, { recursive: true });
-      writeFileSync(helper, subagent);
-      await expect(send()).resolves.toBe(1);
-      const reports = calls.map(({ init }) => JSON.parse(init.body));
-      expect(reports.map((report) => report.reportId)).toEqual(
-        Array(3).fill(reportId('main', S1)),
-      );
-      const outputTotals = reports.map(
-        (report) => report.models[model].outputTokens,
-      );
-      expect(outputTotals).toEqual([5, 12, 32]);
+      expect(calls[1].init.body).toBe(calls[0].init.body);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -627,6 +669,6 @@ describe('readLogs', () => {
     writeFileSync(join(dir, 'abc', 'subagents', 'b.jsonl'), 'b');
     writeFileSync(join(dir, 'abc', 'subagents', 'a.jsonl'), 'a');
     writeFileSync(join(dir, 'abc', 'subagents', 'x.txt'), 'x');
-    expect(readLogs(path)).toEqual(['main', 'a', 'b']);
+    expect([...readLogs(path)]).toEqual(['main', 'a', 'b']);
   });
 });

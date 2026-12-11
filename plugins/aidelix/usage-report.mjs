@@ -21,12 +21,14 @@
 //
 // No dependencies: it runs on Node 18 or later.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -151,7 +153,7 @@ function turnOf(line) {
  * active session if there is no local claim. A reply Claude Code wrote over
  * several lines counts once, by its message id.
  */
-export function usageBySession(logs, forkStartedAt = 0) {
+export function usageBySession(logs, forkStartedAt = 0, onHelperTurn) {
   const claimsByLog = logs.map((log) =>
     claims(log).sort((a, b) => a.at - b.at),
   );
@@ -192,6 +194,7 @@ export function usageBySession(logs, forkStartedAt = 0) {
         );
       if (!claim) continue;
       turn.sessionId = claim.sessionId;
+      turn.logIndex = index;
       if (turn.id === null) {
         anonymous.push(turn);
         continue;
@@ -205,6 +208,7 @@ export function usageBySession(logs, forkStartedAt = 0) {
   const reports = new Map();
   for (const turn of [...byId.values(), ...anonymous]) {
     const { sessionId } = turn;
+    if (turn.logIndex > 0) onHelperTurn?.(sessionId, turn.logIndex);
     let report = reports.get(sessionId);
     if (!report) {
       report = {
@@ -255,15 +259,19 @@ function logNames(folder) {
 export function readLogs(transcriptPath, read = readFileSync) {
   const logs = [read(transcriptPath, 'utf8')];
   const folder = join(transcriptPath.replace(/\.jsonl$/, ''), 'subagents');
-  // Remember filenames only, beside the transcript so they survive removal
-  // of the entire subagent folder. Never submit a partial cumulative total.
+  // Keep the helper ledger beside the transcript so it survives removal of
+  // the entire subagent folder. Never submit a partial cumulative total.
   const ledger = `${transcriptPath}.aidelix-usage-logs`;
   const names = logNames(folder);
   const known = new Set(logNames(ledger));
   const allNames = [...new Set([...names, ...known])].sort();
+  const helperLedgers = new Map();
+  const missingSessions = new Set();
   for (const name of allNames) {
+    const helperLedger = join(ledger, name);
     try {
       logs.push(read(join(folder, name), 'utf8'));
+      helperLedgers.set(logs.length - 1, helperLedger);
     } catch (error) {
       if (names.includes(name)) throw error;
       // A helper log that was deleted for good: keep reporting, but not the
@@ -271,7 +279,10 @@ export function readLogs(transcriptPath, read = readFileSync) {
       logs.push('');
       let seen = Date.now();
       try {
-        seen = statSync(join(ledger, name)).birthtimeMs || seen;
+        seen = statSync(helperLedger).birthtimeMs || seen;
+        for (const sessionId of readdirSync(helperLedger)) {
+          if (UUID.test(sessionId)) missingSessions.add(sessionId);
+        }
       } catch {
         // The ledger entry is gone too: treat the helper as noticed now.
       }
@@ -286,6 +297,8 @@ export function readLogs(transcriptPath, read = readFileSync) {
       }
     }
   }
+  if (helperLedgers.size > 0) logs.helperLedgers = helperLedgers;
+  if (missingSessions.size > 0) logs.missingSessions = missingSessions;
   return logs;
 }
 
@@ -313,34 +326,73 @@ function recordForkStart(path, at) {
   }
 }
 
-// Older Claude Code versions can copy history without marking the turns
-// or notifying SessionStart for the new transcript. Only a turn that
-// predates this file and also exists in an older transcript proves a copy.
-function inferForkStart(path, transcript) {
+const TURN_HISTORY_SUFFIX = '.aidelix-usage-turns';
+
+function turnFingerprints(transcript) {
+  const fingerprints = new Map();
+  for (const line of transcript.split('\n')) {
+    const turn = turnOf(line);
+    if (!turn?.id) continue;
+    const hash = createHash('sha256')
+      .update(JSON.stringify([turn.id, turn.at]))
+      .digest('hex');
+    fingerprints.set(hash, turn.at);
+  }
+  return fingerprints;
+}
+
+// Keep enough local evidence to identify copied turns after the source log
+// is deleted. The snapshot contains hashes and the source file's creation
+// time only. Replace it atomically so a sibling never reads a partial copy.
+function saveTurnHistory(path, birth, fingerprints) {
+  const history = `${path}${TURN_HISTORY_SUFFIX}`;
+  const temporary = `${history}.${randomUUID()}.tmp`;
   try {
-    const birth = statSync(path).birthtimeMs;
-    if (birth <= 0) return 0;
-    const turnKey = ({ id, at }) => JSON.stringify([id, at]);
-    const candidates = new Set();
-    for (const line of transcript.split('\n')) {
-      const turn = turnOf(line);
-      if (turn?.id && turn.at < birth) candidates.add(turnKey(turn));
+    writeFileSync(
+      temporary,
+      JSON.stringify({ birth, hashes: [...fingerprints.keys()] }),
+      { flag: 'wx', mode: 0o600 },
+    );
+    renameSync(temporary, history);
+  } catch {
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // Usage reporting still works when the history cannot be saved.
     }
-    if (candidates.size === 0) return 0;
+  }
+}
+
+// Unmarked forks need a matching turn from an older transcript. File age
+// alone would also match restored or moved transcripts.
+function inferForkStart(path, birth, fingerprints) {
+  try {
+    if (![...fingerprints.values()].some((at) => at < birth)) return 0;
 
     const dir = dirname(path);
+    const ownName = basename(path);
     let boundary = 0;
-    for (const name of logNames(dir)) {
-      if (name === basename(path)) continue;
+    for (const name of readdirSync(dir)) {
+      if (name === ownName || name === ownName + TURN_HISTORY_SUFFIX) continue;
       const other = join(dir, name);
       try {
-        const stat = statSync(other);
-        if (!stat.isFile() || stat.birthtimeMs >= birth) continue;
-        for (const line of readFileSync(other, 'utf8').split('\n')) {
-          const turn = turnOf(line);
-          if (turn?.id && candidates.has(turnKey(turn))) {
-            boundary = Math.max(boundary, turn.at + 1);
-          }
+        let hashes;
+        if (name.endsWith(TURN_HISTORY_SUFFIX)) {
+          const snapshot = parse(readFileSync(other, 'utf8'));
+          if (!(snapshot?.birth > 0 && snapshot.birth < birth)) continue;
+          if (!Array.isArray(snapshot.hashes)) continue;
+          hashes = snapshot.hashes;
+        } else if (name.endsWith('.jsonl')) {
+          const stat = statSync(other);
+          if (!stat.isFile() || stat.birthtimeMs >= birth) continue;
+          hashes = turnFingerprints(readFileSync(other, 'utf8')).keys();
+        } else {
+          continue;
+        }
+        for (const hash of hashes) {
+          const at = fingerprints.get(hash);
+          if (at !== undefined && at < birth)
+            boundary = Math.max(boundary, at + 1);
         }
       } catch {
         // A neighboring transcript might have been removed or be unreadable.
@@ -365,26 +417,51 @@ export async function reportUsage({
 }) {
   if (env.AIDELIX_REPORT_USAGE?.trim() === '0') return 0;
   const { endpoint, key } = config(env);
-  if (!key || !input?.transcript_path) return 0;
+  const path = input?.transcript_path;
+  if (!key || typeof path !== 'string' || !path) return 0;
   const base = endpoint.replace(/\/v1\/mcp$/, '');
   let logs;
   try {
-    logs = read(input.transcript_path);
+    logs = read(path);
   } catch {
     return 0;
   }
-  const claudeSession = basename(String(input.transcript_path), '.jsonl');
+  const claudeSession = basename(path, '.jsonl');
+  let birth = 0;
+  try {
+    birth = statSync(path).birthtimeMs;
+  } catch {
+    // A transcript can be removed between reads.
+  }
+  const fingerprints = birth > 0 ? turnFingerprints(logs[0]) : new Map();
   const forkStartedAt =
-    readForkStart(input.transcript_path) ||
-    inferForkStart(input.transcript_path, logs[0]);
+    readForkStart(path) || inferForkStart(path, birth, fingerprints);
+  const helpersBySession = new Map();
+  const reports = usageBySession(logs, forkStartedAt, (sessionId, index) => {
+    const ledger = logs.helperLedgers?.get(index);
+    if (!ledger) return;
+    if (!helpersBySession.has(sessionId))
+      helpersBySession.set(sessionId, new Set());
+    helpersBySession.get(sessionId).add(ledger);
+  });
+  if (reports.length > 0 && fingerprints.size > 0) {
+    saveTurnHistory(path, birth, fingerprints);
+  }
   // Start each request before waiting so timeouts overlap within the hook budget.
   const results = await Promise.all(
-    usageBySession(logs, forkStartedAt).map(async (report) => {
+    reports.map(async (report) => {
       // A deleted helper log makes totals for older sessions incomplete.
       if (logs.missingSince && report.at <= logs.missingSince) return false;
+      if (logs.missingSessions?.has(report.sessionId)) return false;
       const names = Object.keys(report.models);
       if (names.length === 0 || names.length > MAX_MODELS) return false;
       try {
+        for (const ledger of helpersBySession.get(report.sessionId) ?? []) {
+          mkdirSync(join(ledger, report.sessionId), {
+            mode: 0o700,
+            recursive: true,
+          });
+        }
         const res = await fetch(
           `${base}/v1/sessions/${report.sessionId}/usage`,
           {

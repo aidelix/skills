@@ -36,6 +36,7 @@ This skill needs the Aidelix MCP tools. If they are missing, use the
 | `brain` | Knowledge to write into the brain: a convention, how a subsystem works, how to deploy. It ends in brain pages, never code. |
 | `epic` | A container for several tickets toward one goal. |
 | `human` | Work only a person can do: make an account, pay, set a secret, click a button in another product. |
+| `questions` | Decisions only a person can make, asked as questions. Aidelix closes it when those decisions are settled. |
 
 ## 3. Write the description: what and why
 
@@ -117,7 +118,21 @@ check that step 1 works now. If you change the text of a step not yet
 done, the ticket goes back to `todo` until you move it to `ready` again.
 For a typo fix, send `keepReady: true` with `set_instructions`.
 
-## 8. Confirm
+## 8. Decisions only a person can make
+
+Use `create_ticket` with type `questions` for decisions that need a ticket
+of their own, such as choices left open by an epic. Use `ask_question`
+once per decision, with two to five options and a `recommendedOption`.
+Use `link_tickets` with `blocks` from the questions ticket to each work
+ticket that needs the answers. The questions ticket appears in Needs a
+human when it has an open question.
+
+Once no question is open, Aidelix closes the ticket if a person answered
+at least one question or the ticket's creator asked and withdrew every
+question. Adding a question to a done, unarchived ticket reopens it.
+A questions ticket needs no claim or instruction steps.
+
+## 9. Confirm
 
 After filing, tell the person each new key and title, one line each, with
 the link to the board. If you filed work you found while on another ticket,

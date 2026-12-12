@@ -120,9 +120,10 @@ environment offers. Brief each worker with:
 - To call `review_diff` on its `git diff` against the target branch in its
   review phase, before it opens or pushes a pull request, fix what it
   finds, and name the result in the review phase detail.
-- To ask a person with `ask_question` when only a person can decide. File
-  a `questions` ticket to group decisions for a person and link it with
-  `blocks` to work that needs the answers. Stop and report back when the
+- To ask a person with `ask_question` when only a person can decide. Ask
+  about the current ticket on that ticket. If the decisions need a ticket
+  of their own, file a `questions` ticket and link it with `blocks` to
+  work that needs the answers. Stop and report back when the
   ticket is waiting (a blocking question, a refused gate it cannot fix,
   or a pull request ready for review).
 - The same hard rules you follow: stop at `in_review`; never move a ticket to

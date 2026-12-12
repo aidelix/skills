@@ -120,11 +120,12 @@ For a typo fix, send `keepReady: true` with `set_instructions`.
 
 ## 8. Decisions only a person can make
 
-File a `questions` ticket for a set of decisions you want a person to
-resolve together. Use `ask_question` once per decision, with two to five
-options and a `recommendedOption`. Use `link_tickets` with `blocks` from
-the questions ticket to each work ticket that needs the answers. The
-questions ticket appears in Needs a human when it has an open question.
+Use `create_ticket` with type `questions` for decisions that need a ticket
+of their own, such as choices left open by an epic. Use `ask_question`
+once per decision, with two to five options and a `recommendedOption`.
+Use `link_tickets` with `blocks` from the questions ticket to each work
+ticket that needs the answers. The questions ticket appears in Needs a
+human when it has an open question.
 
 Once no question is open, Aidelix closes the ticket if a person answered
 at least one question or the ticket's creator asked and withdrew every

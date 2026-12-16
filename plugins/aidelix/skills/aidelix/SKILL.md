@@ -135,6 +135,21 @@ To run many tickets at once, by release, label, epic or status, use the
 `aidelix-orchestrator` skill. To write new tickets, use the
 `aidelix-file-tickets` skill.
 
+## Create a project and link a repository
+
+An owner or admin can use `ait projects create DEMO --name "Demo"` or ask
+an agent to call `create_project` with `key` and `name`. Leave review checks
+to a person. For a repository already connected to the organisation, give
+the owner or admin the link command to run after `ait login`.
+
+```sh
+ait projects repos link DEMO owner/repo --as-me
+```
+
+Use `ait projects repos DEMO` to list links and
+`ait projects repos unlink DEMO owner/repo --as-me` to remove one. A repository
+ID also works. With no agent key set, the fresh login works without `--as-me`.
+
 ## Keys, tokens and passwords
 
 Secrets live in the Aidelix Secret Store, never in the brain, a ticket, a

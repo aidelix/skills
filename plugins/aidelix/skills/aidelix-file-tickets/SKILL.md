@@ -120,7 +120,7 @@ For a typo fix, send `keepReady: true` with `set_instructions`.
 
 A person can hand a human ticket back to an agent: it moves to `blocked`,
 the Needs an agent column, with what they want in `humanAction`. A step
-they mark stuck does the same. `next_work` then offers it as
+they mark stuck does the same. The runner's work queue then offers it as
 `agent_needed`, to the agent that filed it first. Read the ask, the stuck
 steps and the comments, do what your tools can (fix the steps, do the
 work, change the type to `chore` if it is agent work, or answer in a

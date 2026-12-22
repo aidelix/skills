@@ -14,6 +14,7 @@ const TOOLS = json('scripts/mcp-tools.json');
 
 // Backticked snake_case words that are not tool names.
 const NOT_TOOLS = new Set([
+  'agent_needed',
   'in_progress',
   'in_review',
   'not_started',

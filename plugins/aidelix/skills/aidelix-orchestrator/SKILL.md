@@ -150,7 +150,7 @@ For each ticket that changed, act on what it now needs:
 |---|---|
 | A new ticket in scope | Place it in the queue. |
 | An open question (`get_ticket` lists it) | Tell the person: the ticket, the question, the options and the recommendation. Do not answer it. |
-| Status `blocked` | Tell the person what it waits on (its latest comment says). |
+| Status `blocked` | Tell the person what it waits on (its latest comment says). On a human ticket, `blocked` is Needs an agent: the person handed it to an agent (`humanAction` says what for), so it waits on an agent, not on them. |
 | A gate refusal (`get_project_proof` bucket `refused`) | Tell the person the gate's name and remedy. If a worker owns the ticket, send it the remedy. |
 | `in_review`, pull request with `mergeable` false or `checks` failing | Send the ticket back to its worker to merge the base in or fix the checks. With no worker running, tell the person. |
 | `in_review`, pull request with `draft` true | Send the ticket back to its worker to mark the pull request ready, or move the ticket to `in_progress` if the work is not ready. With no worker running, tell the person. |

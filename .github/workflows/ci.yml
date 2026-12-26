@@ -7,7 +7,9 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    # GitHub-hosted on purpose: aidelix/skills is public and Blacksmith can be
+    # paused at its spend limit.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

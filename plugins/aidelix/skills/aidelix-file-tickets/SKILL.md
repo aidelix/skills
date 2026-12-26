@@ -34,6 +34,7 @@ This skill needs the Aidelix MCP tools. If they are missing, use the
 | `spike` | A question to answer by research or a prototype, with a write-up. |
 | `brainstorm` | A problem to turn into tickets. It ends in new tickets, never code. |
 | `brain` | Knowledge to write into the brain: a convention, how a subsystem works, how to deploy. It ends in brain pages, never code. |
+| `design` | A look (page, flow, component) to settle in a design review before build `feature` tickets are filed. It ends in an approved design, never a pull request. |
 | `epic` | A container for several tickets toward one goal. |
 | `human` | Work only a person can do: make an account, pay, set a secret, click a button in another product. |
 | `questions` | Decisions only a person can make, asked as questions. Aidelix closes it when those decisions are settled. |

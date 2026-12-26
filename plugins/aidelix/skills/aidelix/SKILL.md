@@ -123,6 +123,35 @@ to work a ticket. Follow them. These habits matter most:
   merge conflict or red checks and push, until the pull request is merged
   or closed.
 
+## Design tickets
+
+File a ticket of type `design` when a look (a page, a flow, a component)
+must be settled before anyone builds it. A design ticket ends in a design a
+person approved, never in a pull request:
+
+1. `claim_ticket`, then research and plan as on any ticket. It owes no red
+   or green phase.
+2. Make the design: mockups (PNG, JPG, SVG or PDF, each uploaded to the
+   ticket with `request_upload` and `complete_upload`) or a hosted
+   prototype or preview URL, with phone and desktop screenshots of it.
+3. `submit_design` with each artifact (an upload id or a URL), its title and
+   the acceptance criteria it serves. The first call opens the design
+   review; each later call adds a revision. Then move the ticket to
+   `in_review` with `update_ticket` (no `humanAction` needed).
+4. Read comments with `get_review`: a comment can be pinned to a point on an
+   image. Answer each thread `waiting_on_author` with `reply_to_thread`
+   (`reopen` true), and answer a Request changes by changing the design and
+   calling `submit_design` again. `list_ticket_events` (or
+   `ait watch <key> --until approved,needs-me`) hears
+   `review_thread_waiting` and `review_requested_changes` as on a code
+   review.
+5. A person's Approve moves the ticket to done by itself. Then file the
+   build as one or more `feature` tickets in the same epic, each linked to
+   the design ticket and naming the approved design review.
+
+Never open a pull request from a design ticket, and never merge a prototype
+made for one: the build tickets write the real code.
+
 For knowledge worth writing down that no ticket will produce, file a ticket
 of type `brain`: its goal is pages in the brain, never code. If the brain has
 no overview of the codebase (its architecture and domain model), file a brain

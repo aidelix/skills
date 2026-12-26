@@ -23,6 +23,8 @@ const NOT_TOOLS = new Set([
   'red_tests',
   'relates_to',
   'review_ready',
+  'review_requested_changes',
+  'review_thread_waiting',
   'waiting_on_author',
 ]);
 

@@ -5,6 +5,7 @@
   "get_ticket",
   "request_upload",
   "complete_upload",
+  "submit_design",
   "create_ticket",
   "update_ticket",
   "add_comment",

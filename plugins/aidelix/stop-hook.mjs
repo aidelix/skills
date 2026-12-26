@@ -19,9 +19,7 @@
 //
 // It fails open: a missing key, a refused or failed request, or a
 // transcript it cannot read lets the session stop, so a hook problem never
-// traps anyone. It blocks a stop only once for the same list: an item only
-// a person can settle (a standing Request changes, a thread they have not
-// resolved) does not hold the session forever. AIDELIX_STOP_HOOK=0 turns
+// traps anyone. It keeps blocking while work waits. AIDELIX_STOP_HOOK=0 turns
 // it off.
 //
 // No dependencies: it runs on Node 18 or later.
@@ -379,15 +377,13 @@ export async function watchDecision({
 
 /**
  * What the hook answers for one Stop: `{ decision: 'block', reason }` to
- * keep the session going, or null to let it stop. `seen` reads and writes
- * the list it last blocked on for this session.
+ * keep the session going, or null to let it stop.
  */
 export async function stopDecision({
   input,
   env,
   fetch,
   readTranscript,
-  seen,
   checks = CHECKS,
 }) {
   const conn = connection(env);
@@ -408,15 +404,8 @@ export async function stopDecision({
       // Fail open: a check that cannot tell lets the session stop.
     }
   }
-  if (lines.length === 0) {
-    // Nothing waits: a list that comes back later blocks once again.
-    if (seen.read()) seen.write('');
-    return null;
-  }
+  if (lines.length === 0) return null;
   const reason = lines.join('\n');
-  // Once for the same list: what is left is a person's to settle.
-  if (seen.read() === reason) return null;
-  seen.write(reason);
   return {
     decision: 'block',
     reason:
@@ -425,7 +414,7 @@ export async function stopDecision({
   };
 }
 
-/** Where the hook keeps `what` for a session: its last list, its watch. */
+/** Where the hook keeps `what` for a session: its watch and cursor. */
 function sessionFile(what, sessionId) {
   const safe = String(sessionId ?? 'session').replace(/[^A-Za-z0-9_-]/g, '');
   const dir = privateDir();
@@ -517,16 +506,11 @@ if (main && import.meta.url === main.href) {
       }
       return;
     }
-    const file = sessionFile('stop', input.session_id);
     const decision = await stopDecision({
       input,
       env: process.env,
       fetch: globalThis.fetch,
       readTranscript,
-      seen: {
-        read: () => readOrNull(file),
-        write: (text) => writeQuietly(file, text),
-      },
     });
     if (decision) process.stdout.write(`${JSON.stringify(decision)}\n`);
   });

@@ -94,8 +94,14 @@ to work a ticket. Follow them. These habits matter most:
   move a ticket to `in_review`: push and open a ready (non-draft) pull
   request, wait for the review build with `get_review`, declare changes with
   per-change check notes via `declare_changes`, run the automated review on
-  the current revision with `request_findings`, and fix or answer every open
-  finding with `reply_to_finding`. Only then move the ticket to `in_review`
+  the current revision with `request_findings` (save the UTC timestamp just
+  before requesting). In Claude Code and Codex, run
+  `ait watch KEY --since TIME --until findings --include-own --timeout 600`
+  with that timestamp. Verify the review ID and revision with `get_review`.
+  Ignore unrelated events and resume from the cursor within the same ten
+  minutes. On timeout (exit 3), report why and respect the review gate.
+  Run `ait needs-you --ticket KEY`, fix and push or answer every open
+  finding with `reply_to_finding`. Repeat after pushes until clear. Only then move the ticket to `in_review`
   with `update_ticket` (when the project has the `review_ready` gate on,
   moving earlier is refused until those steps are done or a person waives it).
 - Answer findings without waiting to be sent them. `get_ticket`,

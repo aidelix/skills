@@ -277,6 +277,29 @@ describe('aidelix', () => {
       /If the brain has no overview of the codebase \(its architecture and domain model\), file a brain ticket for one/,
     );
   });
+
+  // AIT-777: design tickets end in an approved design review, never a PR.
+  it('describes the design-ticket loop through build tickets', () => {
+    const flat = skill.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/`research`, `plan`, `implement`, `review`/);
+    expect(flat).toMatch(/`submit_design`/);
+    expect(flat).toMatch(/`reply_to_thread`/);
+    expect(flat).toMatch(/`review_thread_waiting`/);
+    expect(flat).toMatch(/`review_requested_changes`/);
+    expect(flat).toMatch(
+      /Never open a pull request from a design ticket, and never merge a prototype/,
+    );
+    expect(flat).toMatch(
+      /file the build as one or more `feature` tickets in the same epic/,
+    );
+  });
+});
+
+describe('aidelix-file-tickets', () => {
+  it('lists design in the ticket type table', () => {
+    const text = read('plugins/aidelix/skills/aidelix-file-tickets/SKILL.md');
+    expect(text).toMatch(/\| `design` \|/);
+  });
 });
 
 // AIT-1435: worker briefs reinforce live phase recording and real failing

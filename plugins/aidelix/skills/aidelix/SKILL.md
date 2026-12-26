@@ -129,15 +129,16 @@ File a ticket of type `design` when a look (a page, a flow, a component)
 must be settled before anyone builds it. A design ticket ends in a design a
 person approved, never in a pull request:
 
-1. `claim_ticket`, then research and plan as on any ticket. It owes no red
-   or green phase.
-2. Make the design: mockups (PNG, JPG, SVG or PDF, each uploaded to the
-   ticket with `request_upload` and `complete_upload`) or a hosted
-   prototype or preview URL, with phone and desktop screenshots of it.
+1. `claim_ticket`, then work the design phases (`research`, `plan`,
+   `implement`, `review`): it owes no `red` or `green` phase.
+2. During `implement`, make the design: mockups (PNG, JPG, SVG or PDF, each
+   uploaded to the ticket with `request_upload` and `complete_upload`) or a
+   hosted prototype or preview URL, with phone and desktop screenshots of
+   it, then complete `implement`.
 3. `submit_design` with each artifact (an upload id or a URL), its title and
    the acceptance criteria it serves. The first call opens the design
-   review; each later call adds a revision. Then move the ticket to
-   `in_review` with `update_ticket` (no `humanAction` needed).
+   review; each later call adds a revision. Complete `review` and move the
+   ticket to `in_review` with `update_ticket` (no `humanAction` needed).
 4. Read comments with `get_review`: a comment can be pinned to a point on an
    image. Answer each thread `waiting_on_author` with `reply_to_thread`
    (`reopen` true), and answer a Request changes by changing the design and

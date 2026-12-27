@@ -161,6 +161,25 @@ describe('aidelix-connect', () => {
   });
 });
 
+// AIT-728: nothing is pushed into a chat, so each session starts by pulling.
+describe('start of session', () => {
+  it.each(['aidelix', 'aidelix-connect'])(
+    '%s tells the agent to answer what waits on it before new work',
+    (name) => {
+      const flat = read(`plugins/aidelix/skills/${name}/SKILL.md`).replace(
+        /\s+/g,
+        ' ',
+      );
+      expect(flat).toMatch(
+        /read what waits on you[^.]*: call `next_work` for the organisation's queue, or `get_ticket` and read `needsYou` for a ticket of yours/,
+      );
+      expect(flat).toMatch(
+        /Answer those items before you start new work|answer those items first/,
+      );
+    },
+  );
+});
+
 describe('install commands', () => {
   const plugin = marketplace.plugins[0].name;
   const install = `/plugin install ${plugin}@${marketplace.name}`;

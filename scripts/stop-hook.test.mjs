@@ -58,18 +58,13 @@ function api(needsYou = WAITING, status = 'in_progress') {
   return { calls, fetch };
 }
 
-function memory() {
-  let text = null;
-  return { read: () => text, write: (value) => (text = value) };
-}
-
 const decide = (over = {}) =>
   stopDecision({
+    seen: memory(),
     input: { session_id: 's', transcript_path: '/t.jsonl' },
     env: ENV,
     fetch: api().fetch,
     readTranscript: () => TRANSCRIPT,
-    seen: memory(),
     ...over,
   });
 
@@ -89,10 +84,9 @@ describe('Stop hook', () => {
     ).toEqual(['AIT-2', TICKET_ID]);
   });
 
-  it('blocks the stop with the list while something waits, once for the same list', async () => {
+  it('blocks the stop with the list while something waits, including an unchanged list', async () => {
     const { calls, fetch } = api();
-    const seen = memory();
-    const first = await decide({ fetch, seen });
+    const first = await decide({ fetch });
     expect(first.decision).toBe('block');
     expect(first.reason).toContain('AIT-575 waits on you:');
     expect(first.reason).toContain(`Review ${REVIEW_ID} (PR #12):`);
@@ -100,20 +94,37 @@ describe('Stop hook', () => {
     expect(first.reason).toContain('thread t-1 waiting on you');
     expect(first.reason).toContain('Answer each.');
     expect(calls.every((call) => call.auth === `Bearer ${KEY}`)).toBe(true);
-    // The same list again is a person's to settle: the session may stop.
-    expect(await decide({ fetch, seen })).toBeNull();
+    expect(await decide({ fetch })).toEqual(first);
   });
 
-  it('blocks again once a list that cleared comes back', async () => {
+  it('caps identical reminders, resetting on change or clear', async () => {
     const seen = memory();
-    expect((await decide({ seen })).decision).toBe('block');
+    for (let n = 0; n < 5; n++)
+      expect((await decide({ seen })).decision).toBe('block');
+    expect(await decide({ seen })).toBeNull();
+    const verdict = structuredClone(WAITING);
+    Object.assign(verdict.needsYou.reviews[0], {
+      findings: [],
+      threads: [],
+      changesRequested: ['v1'],
+      flags: [{ path: 'held' }, { path: 'awaiting_look' }],
+    });
+    const fetch = api(verdict).fetch;
+    expect((await decide({ seen, fetch })).decision).toBe('block');
+    expect(await decide({ seen, fetch })).toBeNull();
+    expect(
+      await decide({ seen, fetch: api({ needsYou: null }).fetch }),
+    ).toBeNull();
+    expect((await decide({ seen, fetch })).decision).toBe('block');
+  });
+
+  it('allows a repeated stop if reminder storage failed', async () => {
     expect(
       await decide({
-        seen,
-        fetch: api({ ticketId: TICKET_ID, needsYou: null }).fetch,
+        seen: { read: () => null, write: () => {} },
+        input: { transcript_path: '/t', stop_hook_active: true },
       }),
     ).toBeNull();
-    expect((await decide({ seen })).decision).toBe('block');
   });
 
   it('still reads the other tickets when one cannot be read', async () => {
@@ -155,11 +166,9 @@ describe('Stop hook', () => {
   });
 
   it('falls back to AIT_API_KEY, and runs every check so a later ticket can add one', async () => {
-    const seen = memory();
     const extra = async (context) => [`also ${context.tickets.join(',')}`];
     const decision = await decide({
       env: { AIT_URL: 'http://api.test', AIT_API_KEY: KEY },
-      seen,
       checks: [...CHECKS, extra],
     });
     expect(decision.reason).toContain('also AIT-575');
@@ -488,3 +497,7 @@ describe('Stop hook watch', () => {
     ).toBe(false);
   });
 });
+function memory() {
+  let text = null;
+  return { read: () => text, write: (value) => (text = value) };
+}

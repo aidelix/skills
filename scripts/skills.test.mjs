@@ -237,7 +237,9 @@ describe('aidelix', () => {
     const flat = skill.replace(/\s+/g, ' ');
     expect(flat).toMatch(/`declare_changes`/);
     expect(flat).toMatch(/check note/i);
-    expect(flat).toMatch(/`request_findings`/);
+    expect(flat).toMatch(
+      /`request_findings`.*ait watch KEY --since TIME --until findings --include-own --timeout 600.*ait needs-you --ticket KEY.*reply_to_finding.*update_ticket/,
+    );
   });
 
   // AIT-1435: live phase transitions and running a real failing test in red

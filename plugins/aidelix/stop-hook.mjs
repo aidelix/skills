@@ -19,11 +19,12 @@
 //
 // It fails open: a missing key, a refused or failed request, or a
 // transcript it cannot read lets the session stop, so a hook problem never
-// traps anyone. It keeps blocking while work waits. AIDELIX_STOP_HOOK=0 turns
+// traps anyone. Identical reminders are bounded. AIDELIX_STOP_HOOK=0 turns
 // it off.
 //
 // No dependencies: it runs on Node 18 or later.
 
+import { createHash } from 'node:crypto';
 import {
   lstatSync,
   mkdirSync,
@@ -156,6 +157,7 @@ export async function needsYouCheck(context) {
     answer.status === 'fulfilled' && answer.value ? [answer.value] : [],
   );
   if (waiting.length === 0) return [];
+  context.reviews = waiting.flatMap(({ needsYou }) => needsYou.reviews);
   return [
     ...waiting.flatMap(({ key, needsYou }) => needsYouLines(key, needsYou)),
     waiting[0].needsYou.remedy,
@@ -385,6 +387,7 @@ export async function stopDecision({
   fetch,
   readTranscript,
   checks = CHECKS,
+  seen,
 }) {
   const conn = connection(env);
   if (!conn || !input?.transcript_path) return null;
@@ -404,8 +407,33 @@ export async function stopDecision({
       // Fail open: a check that cannot tell lets the session stop.
     }
   }
-  if (lines.length === 0) return null;
+  if (lines.length === 0) {
+    seen.write('');
+    return null;
+  }
   const reason = lines.join('\n');
+  // A standing verdict can outlast the author's fix. Give actionable
+  // items several attempts without trapping the session on unchanged work.
+  const reviews = context.reviews ?? [];
+  const verdictsOnly =
+    reviews.length > 0 &&
+    reviews.every(
+      (r) =>
+        r.changesRequested.length &&
+        !r.findings.length &&
+        !r.threads.length &&
+        !r.flags?.length &&
+        !r.undeclared,
+    );
+  const key = createHash('sha256')
+    .update(JSON.stringify([reason, reviews]))
+    .digest('hex');
+  const [prior, count] = (seen.read() ?? '').split(':');
+  const repeats = prior === key ? Number(count) || 0 : 0;
+  if (repeats >= (verdictsOnly ? 1 : 5)) return null;
+  const next = key + ':' + (repeats + 1);
+  seen.write(next);
+  if (seen.read() !== next && input.stop_hook_active) return null;
   return {
     decision: 'block',
     reason:
@@ -414,7 +442,7 @@ export async function stopDecision({
   };
 }
 
-/** Where the hook keeps `what` for a session: its watch and cursor. */
+/** Where the hook keeps `what` for a session: its reminders, watch and cursor. */
 function sessionFile(what, sessionId) {
   const safe = String(sessionId ?? 'session').replace(/[^A-Za-z0-9_-]/g, '');
   const dir = privateDir();
@@ -506,7 +534,12 @@ if (main && import.meta.url === main.href) {
       }
       return;
     }
+    const file = sessionFile('stop', input.session_id);
     const decision = await stopDecision({
+      seen: {
+        read: () => readOrNull(file),
+        write: (text) => writeQuietly(file, text),
+      },
       input,
       env: process.env,
       fetch: globalThis.fetch,

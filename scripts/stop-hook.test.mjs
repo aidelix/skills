@@ -60,6 +60,7 @@ function api(needsYou = WAITING, status = 'in_progress') {
 
 const decide = (over = {}) =>
   stopDecision({
+    seen: memory(),
     input: { session_id: 's', transcript_path: '/t.jsonl' },
     env: ENV,
     fetch: api().fetch,
@@ -96,14 +97,33 @@ describe('Stop hook', () => {
     expect(await decide({ fetch })).toEqual(first);
   });
 
-  it('blocks again once a list that cleared comes back', async () => {
-    expect((await decide()).decision).toBe('block');
+  it('caps identical reminders, resetting on change or clear', async () => {
+    const seen = memory();
+    for (let n = 0; n < 5; n++)
+      expect((await decide({ seen })).decision).toBe('block');
+    expect(await decide({ seen })).toBeNull();
+    const verdict = structuredClone(WAITING);
+    Object.assign(verdict.needsYou.reviews[0], {
+      findings: [],
+      threads: [],
+      changesRequested: ['v1'],
+    });
+    const fetch = api(verdict).fetch;
+    expect((await decide({ seen, fetch })).decision).toBe('block');
+    expect(await decide({ seen, fetch })).toBeNull();
+    expect(
+      await decide({ seen, fetch: api({ needsYou: null }).fetch }),
+    ).toBeNull();
+    expect((await decide({ seen, fetch })).decision).toBe('block');
+  });
+
+  it('allows a repeated stop if reminder storage failed', async () => {
     expect(
       await decide({
-        fetch: api({ ticketId: TICKET_ID, needsYou: null }).fetch,
+        seen: { read: () => null, write: () => {} },
+        input: { transcript_path: '/t', stop_hook_active: true },
       }),
     ).toBeNull();
-    expect((await decide()).decision).toBe('block');
   });
 
   it('still reads the other tickets when one cannot be read', async () => {

@@ -92,8 +92,10 @@ The plugin also has a Claude Code Stop hook (`hooks/hooks.json`,
 the session has a review waiting on it (an open finding nobody answered, a
 thread waiting on the author, or a Request changes that stands), the hook
 keeps the session going and hands the agent the list, so it answers the
-findings without anyone pressing Send. It blocks until the list clears and
-lets the session stop if Aidelix cannot be reached. It works in cloud
+findings without anyone pressing Send. It blocks up to five times for
+identical work, or once when only a Request changes verdict remains. The
+count resets when the list changes or clears. An unreachable server lets
+the session stop. It works in cloud
 sessions too. Set `AIDELIX_STOP_HOOK=0` to turn it off.
 
 After the session stops, the same hook keeps watching in the background

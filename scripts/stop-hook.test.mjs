@@ -107,6 +107,7 @@ describe('Stop hook', () => {
       findings: [],
       threads: [],
       changesRequested: ['v1'],
+      flags: [{ path: 'held' }, { path: 'awaiting_look' }],
     });
     const fetch = api(verdict).fetch;
     expect((await decide({ seen, fetch })).decision).toBe('block');

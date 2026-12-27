@@ -95,12 +95,19 @@ to work a ticket. Follow them. These habits matter most:
   request, wait for the review build with `get_review`, declare changes with
   per-change check notes via `declare_changes`, run the automated review on
   the current revision with `request_findings` (save the UTC timestamp just
-  before requesting). In Claude Code and Codex, run
+  before requesting). Check `get_review` immediately. Skip the wait if
+  `jobId` is null and the current revision already has a terminal
+  `revision.findingsModel`. For pending work in Claude Code or Codex run
   `ait watch KEY --since TIME --until findings --include-own --timeout 600`
-  with that timestamp. Verify the review ID and revision with `get_review`.
-  Ignore unrelated events and resume from the cursor within the same ten
-  minutes. On timeout (exit 3), report why and respect the review gate.
-  Run `ait needs-you --ticket KEY`, fix and push or answer every open
+  using that timestamp. Without an authenticated CLI, use MCP
+  `list_ticket_events` with `includeOwn: true`, the same start time and
+  waits up to 25 seconds. After each wake, verify the review ID, head,
+  revision and `revision.findingsModel` with `get_review`. A sibling PR
+  waking the watch does not finish this one. Resume from the returned
+  cursor with only the time left in the original ten minutes. Report
+  failure, a skipped look or timeout (exit 3) and respect the gate.
+  Read `ait needs-you --ticket KEY` or `get_ticket`'s `needsYou` over MCP.
+  Fix and push or answer every open
   finding with `reply_to_finding`. Repeat after pushes until clear. Only then move the ticket to `in_review`
   with `update_ticket` (when the project has the `review_ready` gate on,
   moving earlier is refused until those steps are done or a person waives it).

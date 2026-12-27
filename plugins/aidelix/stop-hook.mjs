@@ -422,7 +422,9 @@ export async function stopDecision({
         r.changesRequested.length &&
         !r.findings.length &&
         !r.threads.length &&
-        !r.flags?.length &&
+        !r.flags?.some((flag) =>
+          ['fix_findings', 'explain', 'split'].includes(flag.path),
+        ) &&
         !r.undeclared,
     );
   const key = createHash('sha256')

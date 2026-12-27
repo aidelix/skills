@@ -12,6 +12,11 @@ self-hosted instance has its own URLs; ask the person if they name one.
 Work through the steps in order and stop at the first one that already
 holds. Tell the person which step you are on in one line.
 
+Once connected, and at the start of every later session on Aidelix work, read
+what waits on you before anything new: call `next_work` for the organisation's
+queue, or `get_ticket` and read `needsYou` for a ticket of yours, and answer
+those items first.
+
 ## Rules for the key
 
 An agent key acts for the person who issued it. Treat it like a password:

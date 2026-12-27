@@ -20,6 +20,7 @@
   "get_release_git",
   "get_project_proof",
   "list_project_test_cases",
+  "next_work",
   "claim_ticket",
   "start_phase",
   "complete_phase",

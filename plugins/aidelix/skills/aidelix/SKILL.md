@@ -11,6 +11,11 @@ ticket work. Do not keep tickets in local files or in another tracker.
 The repository's `CLAUDE.md` or `AGENTS.md` names the project key. If it does
 not, call `list_projects` and ask the human which project to use.
 
+Before you start any session on Aidelix work, read what waits on you: call
+`next_work` for the organisation's queue, or `get_ticket` and read `needsYou`
+for a ticket of yours. Answer those items before you start new work. Nothing
+is pushed into a chat, so you have to pull.
+
 The Aidelix server sends its own instructions when it connects. They say how
 to work a ticket. Follow them. These habits matter most:
 

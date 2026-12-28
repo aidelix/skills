@@ -28,6 +28,13 @@ const NOT_TOOLS = new Set([
   'review_requested_changes',
   'review_thread_waiting',
   'waiting_on_author',
+  // Standing permission ids (AIT-514), not tools.
+  'merge_test_branch',
+  'merge_approved',
+  'mark_done_after_merge',
+  'close_epic',
+  'waive_shipped',
+  'bulk_status',
 ]);
 
 const marketplace = json('.claude-plugin/marketplace.json');

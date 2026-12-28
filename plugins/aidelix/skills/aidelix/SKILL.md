@@ -48,6 +48,15 @@ to work a ticket. Follow them. These habits matter most:
   tickets of the project: `find_tickets` with `status: "done"` returns
   each one's `estimate` and `creditsUsed`. Estimate again if the plan
   changes. It is a forecast, not a cap, and no gate asks for it.
+- To forecast time (when a ticket, an epic or a release will finish), call
+  `get_flow` with the project and `weeks` 4, and forecast from
+  `finishedPerDay` and `byEstimate`: open tickets divided by
+  `finishedPerDay`, plus the review and release waits it shows. Agents do
+  the work, so never turn estimates into developer days, sprints or
+  person-hours. Say which figures and weeks the forecast rests on, and say
+  the figures are thin when fewer than 10 tickets finished. When
+  `finishedPerDay` is zero, give no date: say there is too little recent
+  history to forecast.
 - Put the ticket key in the branch name, in every commit message and in the
   pull request title, for example `ABC-42: short summary`. Without the key,
   GitHub does not link the work to the ticket.

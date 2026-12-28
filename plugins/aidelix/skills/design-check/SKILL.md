@@ -164,9 +164,10 @@ in the same step, without a new label; your own `Init` or `Done`, which the
 translation already defines; and procedures, which need
 `CONSTANT defaultInitValue = defaultInitValue` in every `.cfg`.
 Then, with `java` on your `PATH`, run `ait proof doctor` once, then `ait proof run <slug> --quick` (translation,
-broken copies and witnesses only), then the full `ait proof run <slug>
---json`. If the full run does not finish, try these in order before raising
-any limit, and before cutting any bound you need for the witness:
+broken copies and witnesses only). Use the full run command from step 9
+to capture the summary and log together. If the full run does not finish,
+try these in order before raising any limit or cutting any bound you need
+for the witness:
 
 1. Reset inactive variables when a request ends, so leftover values do not
    multiply states.
@@ -208,18 +209,24 @@ waive the phase until the bug ticket lands.
 
 ### 9. Record the run
 
-`record_design_check_run` needs the raw log of the main run. Have `ait proof
-run` keep it, so the log and the summary come from the same run (never rerun
-TLC by hand):
+`record_design_check_run` needs the raw log of the main run. Before starting
+the full run, check that `ait proof run --help` lists `--log <file>`. If the
+flag is missing, use a build that includes
+[the CLI change](https://github.com/aidelix/aidelix/pull/1717). You can also
+build from `aidelix/aidelix`'s `develop` branch with `pnpm install` and
+`pnpm --filter '@aidelix/cli...' build`, then use the absolute path to that
+checkout's `packages/cli/bin/ait.js` in place of `ait`.
+
+Run the check from the repository that contains it. Set `proofDir` to the
+absolute path of an existing temporary folder outside that repository.
 
 ```sh
-ait proof run <slug> --json --log main.log > run.json
+ait proof run <slug> --json --log "$proofDir/main.log" > "$proofDir/run.json"
 ```
 
 `--log <file>` writes the main run's raw TLC output, also when the run fails
 or does not finish. It needs a slug and is refused with `--quick` (the quick
-run skips the main run, so there is no log). Keep `run.json` and `main.log`
-outside the repository (in your temporary folder) and do not commit them.
+run skips the main run, so there is no log).
 
 Then call `record_design_check_run` with the ticket, `manifest` (the
 `proof.json` content), `summary` (the `--json` output of the full run, never

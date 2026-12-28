@@ -19,6 +19,7 @@
   "stage_release",
   "get_release_git",
   "get_project_proof",
+  "get_flow",
   "list_project_test_cases",
   "next_work",
   "claim_ticket",

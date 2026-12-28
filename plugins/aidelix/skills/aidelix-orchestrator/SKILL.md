@@ -149,7 +149,8 @@ from `finishedPerDay` and `byEstimate`: open tickets divided by
 `finishedPerDay`, plus the review and release waits. Never convert
 estimates into developer days or sprints. Name the figures and weeks the
 forecast rests on, and say they are thin when fewer than 10 tickets
-finished.
+finished. When `finishedPerDay` is zero, give no date: say there is too
+little recent history to forecast.
 
 Each pass, read the scope again (step 2) and compare with the last pass.
 For each ticket that changed, act on what it now needs:

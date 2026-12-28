@@ -68,7 +68,11 @@ invent a rule to fill the phase.
 
 Before any TLA+, write the rule and each property as one sentence a product
 person can read, with the harm if it breaks. A property that needs the
-model to explain it is rewritten. These sentences become `rule` and
+model to explain it is rewritten. Each sentence says the conditions it holds
+under ("while a lease is live", "with two runs at once") rather than reading
+as a general promise, and claims no more than its invariant checks: if the
+invariant counts usage reports, the sentence says reports, not card
+charges. These sentences become `rule` and
 `properties[].plain` in `proof.json`, and a person accepts each one in the
 Review.
 

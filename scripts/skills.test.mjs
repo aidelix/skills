@@ -211,6 +211,16 @@ describe('aidelix-connect', () => {
   });
 });
 
+// AIT-1670: a missing secret is saved with the command, the link is the fallback.
+describe('missing secret', () => {
+  it('hands the person details.saveCommand with saveUrl as the fallback', () => {
+    const text = read('plugins/aidelix/skills/aidelix/SKILL.md');
+    expect(text).toMatch(/`details\.saveCommand`/);
+    expect(text).toMatch(/`details\.saveUrl`\s+as the browser fallback/);
+    expect(text).toMatch(/never ask\s+them to paste it to you/);
+  });
+});
+
 // AIT-728: nothing is pushed into a chat, so each session starts by pulling.
 describe('start of session', () => {
   it.each(['aidelix', 'aidelix-connect'])(

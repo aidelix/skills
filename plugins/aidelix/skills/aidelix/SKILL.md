@@ -206,10 +206,13 @@ call `list_secrets` with the ticket's project to see the names there. Before
 you first read or inject a secret the person did not hand you or name for
 this work, ask them which one you need and why, and wait for a yes: an
 owner's or admin's agent can read every secret, so access alone is not
-permission. When the name is missing, `get_secret` fails with a `saveUrl`:
-send the person that link and the name, and they save the value there;
-never ask them to paste it to you. Save a value a person hands you with
-`set_secret`.
+permission. When the name is missing, `get_secret` fails not_found. When
+`details.saveCommand` is there, hand the person that command exactly as
+given (it runs `ait login` then `ait secrets set <name> ...` against the
+right API, project and org) and say the value goes in at its prompt; never
+edit it. Also send `details.saveUrl` as the browser fallback, and as the only
+route when there is no `saveCommand`. They save the value there; never ask
+them to paste it to you. Save a value a person hands you with `set_secret`.
 
 Never print, log or commit a value. From a shell, prefer
 `ait secrets run --project <key> -- <command>`, which starts the command

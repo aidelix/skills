@@ -304,6 +304,16 @@ describe('aidelix', () => {
     expect(flat).toMatch(/backfill phases in a burst/i);
   });
 
+  // AIT-1852: not_started was the week's commonest refusal.
+  it('says to start a phase before writing its record, and not to waive late work', () => {
+    const flat = skill.replace(/\s+/g, ' ');
+    expect(flat).toMatch(
+      /call `start_phase` before you write any phase's record/i,
+    );
+    expect(flat).toMatch(/start it then, complete it with what you did/i);
+    expect(flat).toMatch(/do not waive it for that/i);
+  });
+
   it('instructs running a real failing test in red before coding instead of waiving red', () => {
     const flat = skill.replace(/\s+/g, ' ');
     expect(flat).toMatch(/`requiredPhases`/);
@@ -385,6 +395,14 @@ describe('aidelix-orchestrator', () => {
     expect(flat).toMatch(/live/i);
     expect(flat).toMatch(/one phase open at a time/i);
     expect(flat).toMatch(/backfill phases in a burst/i);
+  });
+
+  it('briefs workers to start a phase before writing its record', () => {
+    const flat = skill.replace(/\s+/g, ' ');
+    expect(flat).toMatch(
+      /call `start_phase` before writing any phase's record/i,
+    );
+    expect(flat).toMatch(/start it then complete it, never waive it for that/i);
   });
 
   it('briefs workers to run a real failing test in red before coding instead of waiving red', () => {

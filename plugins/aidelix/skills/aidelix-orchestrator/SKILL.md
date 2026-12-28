@@ -102,6 +102,9 @@ environment offers. Brief each worker with:
   `complete_phase` when finishing it, keeping only one phase open at a time
   and closing the current phase before opening the next—never write code
   first and backfill phases in a burst.
+- To call `start_phase` before writing any phase's record: `complete_phase`
+  only closes a started phase (else `not_started`). For work already done on
+  an unstarted phase, start it then complete it, never waive it for that.
 - When `requiredPhases` includes `red` (features, bugs, etc.), to write and
   run at least one real failing test before writing any implementation code
   and pass the failing test ID(s) in `red`'s `complete_phase`

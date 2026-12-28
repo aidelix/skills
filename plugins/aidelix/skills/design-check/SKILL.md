@@ -32,7 +32,7 @@ Read these first. No step below overrides them.
 - **Mind the words.** Never write that the code is correct, safe, free of
   bugs or guaranteed, and never use any form of the words "verify" or
   "prove" in a summary, comment or manifest: in Aidelix "verify" already
-  means tested in the app. Say "held within these bounds", "checked every
+  means tested in the app. (An existing tool or field name that holds one is fine to name.) Say "held within these bounds", "checked every
   order of steps", or "the checker found a sequence that breaks it", and
   never drop the bounds from the sentence.
 - **Never weaken a property to make it pass.** A property changes only when
@@ -86,7 +86,12 @@ Postgres:
 - A plain read sees committed rows only, never another transaction's
   uncommitted writes.
 
-List the source files in `sources`.
+List in `sources` every file a label stands for, not only the files the
+ticket names.
+
+When a property allows an exception ("unless a person took it over"),
+model the exception as a flag set only by the step in the code that grants
+it, and say in the property's plain sentence what counts as the exception.
 
 ### 4. Give the callers more freedom than the API does, never less
 
@@ -94,7 +99,23 @@ Let callers arrive in any order, retry, run two requests at once and stop
 half way, unless the code makes that impossible. A restriction the code does
 not enforce hides the case that breaks the rule. Every simplification you do
 make (a caller left out, a path not modelled, a bound on retries) goes in
-`notCovered`, which is never empty.
+`notCovered`, which is never empty. A case outside the ticket's rule that
+breaks the property with no interleaving at all (say, two callers the code
+never meant to keep apart) is left out of the model and named in
+`notCovered`; if you think it is a real gap, say so on the ticket.
+
+An outside service (Stripe, GitHub, a queue) is modelled by what its
+documentation promises and no more: a webhook can arrive late, twice or
+out of order; an idempotency key or event identifier is remembered only for
+the window its documentation names. A time window you cannot count in
+steps (a retry delay, a 24-hour dedupe window) becomes a nondeterministic
+choice of when it has passed, which gives more freedom than the code. Name
+each such choice in `bounds` or `notCovered`.
+
+Choose bounds that let the cycle the rule is about run at least twice (a
+refill, its end, and a new refill; a lease, its release, and a second
+claim): many defects only show on the second round. Write a witness for
+the second round too.
 
 ### 5. Write a broken copy for every safeguard the model relies on
 
@@ -104,18 +125,41 @@ sets it. In `proof.json` each broken copy names its `config`, what it
 `removes` in plain words, and the property it should break (`expect`). A
 check you have never seen fail shows nothing.
 
+`ait proof run` counts a broken copy as caught only when the checker
+reports exactly its `expect` invariant, so its `.cfg` lists that invariant
+alone. A `.cfg` that lists every property can trip another one first and
+be counted as missed.
+
 ### 6. Write a witness that the bounds reach the case
 
 For the case each property is about (a real handoff, a refill during a
 spend, a retry after a lapse), write an invariant that says it is never
-reached, and a `.cfg` that checks it. The checker must break it: that shows
+reached, and a `.cfg` that checks it and lists that invariant alone (the
+same exact-name rule applies). The checker must break it: that shows
 the bounds reach the case. Name it under `witnesses` with what it `shows`.
-Bounds that never reach the interesting case pass for nothing.
+Bounds that never reach the interesting case pass for nothing. A broken
+copy caught or a witness reached means something only once the main run
+holds: while the main run fails, they show nothing about the safeguards.
 
 ### 7. Start small, then the full run
 
-Start with the smallest bounds that reach the witness. Run
-`ait proof doctor` once, then `ait proof run <slug> --quick` (translation,
+Start with the smallest bounds that reach the witness. With `pluscal` true,
+translate the algorithm after every edit of it, from
+`verification/<slug>/` (`ait proof run` refuses a stale translation):
+
+```sh
+java -cp "${AIDELIX_TLA_JAR:-$HOME/.aidelix/tools/tla2tools-v1.7.4.jar}" pcal.trans -nocfg <Spec.tla>
+rm -f <Spec>.old
+```
+
+The translator's and parser's usual refusals: a variable assigned twice in
+one label (split the step with a new label, or assign once); a `define`
+that reads a process's local variable (make it global or move the
+operator); a statement right after a `goto`, or a `return` after assigning
+in the same step, without a new label; your own `Init` or `Done`, which the
+translation already defines; and procedures, which need
+`CONSTANT defaultInitValue = defaultInitValue` in every `.cfg`.
+Then, with `java` on your `PATH`, run `ait proof doctor` once, then `ait proof run <slug> --quick` (translation,
 broken copies and witnesses only), then the full `ait proof run <slug>
 --json`. If the full run does not finish, try these in order before raising
 any limit, and before cutting any bound you need for the witness:
@@ -144,16 +188,37 @@ code (or file a bug ticket with `create_ticket` if the fix is out of scope).
 If a step cannot happen in the code, the model is wrong: fix it from the
 code, and say what was wrong. Never change a property so that it passes.
 
+The checker stops at the first violation, so a failing run can hide a
+second defect. To look further, copy the check to a temporary folder
+outside `verification/`, switch the found path off there with a constant,
+and run it again. Report what that finds the same way, but record only runs
+of the committed check.
+
+When the first full run of a new check fails on code the ticket does not
+change, the finding is still the check's result: record the failed run
+(step 9), file a `bug` ticket with the counterexample in the code's words
+and link it, and tell the person on the ticket. The phase completes only on
+`held` or `did_not_finish`, so either fix the code in this ticket when it is
+in scope, or ask the person with `ask_question` whether to fix it here or
+waive the phase until the bug ticket lands.
+
 ### 9. Record the run
 
 `ait proof run` prints the summary but keeps no raw checker log, and
 `record_design_check_run` needs the log of the main run. Capture it with the
-same jar and flags, from `verification/<slug>/`:
+same jar and flags as `ait proof run`, from `verification/<slug>/`, with the
+cores and heap `ait proof doctor` reported, and a metadata folder outside
+the check so TLC's `states/` folder is never committed:
 
 ```sh
-java -XX:+UseParallelGC -cp "${AIDELIX_TLA_JAR:-$HOME/.aidelix/tools/tla2tools-v1.7.4.jar}" \
-  tlc2.TLC -deadlock -workers auto -config <main.cfg> <Spec.tla> > main.log 2>&1
+java -Xmx<heapMb>m -XX:+UseParallelGC -cp "${AIDELIX_TLA_JAR:-$HOME/.aidelix/tools/tla2tools-v1.7.4.jar}" \
+  tlc2.TLC -deadlock -workers <cores> -fpmem 0.5 -metadir "$(mktemp -d)" \
+  -config <main.cfg> <Spec.tla> > main.log 2>&1
 ```
+
+Keep the `--json` output and `main.log` outside the repository (in your
+temporary folder) and do not commit them. A run that stops at a violation may count other
+state totals than the summary; the server takes its figures from the log.
 
 Then call `record_design_check_run` with the ticket, `manifest` (the
 `proof.json` content), `summary` (the `--json` output of the full run, never

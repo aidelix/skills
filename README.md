@@ -23,7 +23,7 @@ Local configuration does not transfer to hosted tasks.
 
 ## Install the Codex plugin
 
-The Codex package supplies remote MCP and the four skills below. It uses
+The Codex package supplies remote MCP and the five skills below. It uses
 browser sign-in and needs no local Node bridge or manual key.
 
 After the AIT-246 package reaches the marketplace branch, run:
@@ -58,6 +58,7 @@ The plugin adds the Aidelix MCP server and these skills:
 |---|---|
 | `aidelix` | Ticket work: read the ticket, claim it, put the key in the branch and commits, record each phase. |
 | `aidelix-connect` | Connects the agent: issue an agent key, store it outside the repository, add the server, prove it with `list_projects`. Uses sign-in through the browser when the server offers it. |
+| `design-check` | Proof: walks an agent through a design check when its session owes the `design_check` phase, and keeps a check in step with later changes. Adapted from pstack (MIT). |
 | `aidelix-orchestrator` | Watches and runs a set of tickets by release, label, epic or status: a queue in order, one worker per ticket, and a report of what needs a person. |
 | `aidelix-file-tickets` | Writes tickets another agent can pick up cold: type, description, acceptance criteria, labels, release, epic, and steps for work only a person can do. |
 

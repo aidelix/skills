@@ -15,6 +15,8 @@ const TOOLS = json('scripts/mcp-tools.json');
 // Backticked snake_case words that are not tool names.
 const NOT_TOOLS = new Set([
   'agent_needed',
+  'design_check',
+  'did_not_finish',
   'in_progress',
   'in_review',
   'not_started',
@@ -86,12 +88,13 @@ describe('marketplace', () => {
 });
 
 describe('skills', () => {
-  it('ships the four skills the README lists', () => {
+  it('ships the five skills the README lists', () => {
     expect(skills.map((s) => s.name).sort()).toEqual([
       'aidelix',
       'aidelix-connect',
       'aidelix-file-tickets',
       'aidelix-orchestrator',
+      'design-check',
     ]);
     for (const { name } of skills)
       expect(read('README.md')).toContain(`| \`${name}\` |`);
@@ -132,6 +135,53 @@ describe('skills', () => {
       expect(blocks).not.toMatch(/cat [^\n]*aidelix\/env/);
     },
   );
+});
+
+// AIT-1164: a Proof result is read as "no bugs" unless every word says
+// otherwise, and "verified" already means tested in the app.
+describe('Proof wording', () => {
+  it.each(skills)('$name never claims more than a check shows', ({ path }) => {
+    const text = readFileSync(path, 'utf8');
+    expect(text).not.toMatch(/\b(verified|bug-free|proven)\b/i);
+  });
+});
+
+describe('design-check', () => {
+  const dir = 'plugins/aidelix/skills/design-check';
+  const flat = read(`${dir}/SKILL.md`).replace(/\s+/g, ' ');
+
+  it('carries the pstack MIT notice beside it', () => {
+    const licence = read(`${dir}/LICENSE-pstack`);
+    expect(licence).toMatch(/^MIT License/);
+    expect(licence).toContain('Copyright (c) 2026 Lauren Tan');
+    expect(flat).toContain('MIT, Copyright (c) 2026 Lauren Tan');
+    expect(flat).toContain('`LICENSE-pstack`');
+  });
+
+  it('prints the hard rules before the steps', () => {
+    const rules = flat.indexOf('## Hard rules');
+    expect(rules).toBeGreaterThan(-1);
+    expect(rules).toBeLessThan(flat.indexOf('## The ten steps'));
+    expect(flat).toContain('**Strong model only.**');
+    expect(flat).toContain('No `PROPERTY` directive (liveness)');
+    expect(flat).toContain(
+      '**Every `CONSTRAINT` and `SYMMETRY` is named in `bounds`.**',
+    );
+    expect(flat).toContain('"held within these bounds"');
+  });
+
+  it('walks the ten steps in order', () => {
+    const steps = [...flat.matchAll(/### (\d+)\. /g)].map(([, n]) => +n);
+    expect(steps).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it('names the four results and the four maintain outcomes', () => {
+    for (const result of ['held', 'failed', 'did_not_finish', 'weak'])
+      expect(flat).toContain(`- \`${result}\`:`);
+    for (const outcome of ['in sync', 'updated', 'real defect', 'blocked'])
+      expect(flat).toContain(`- **${outcome}**:`);
+    expect(flat).toContain('never edit product code to make a check pass');
+  });
 });
 
 describe('brain filing', () => {

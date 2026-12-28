@@ -278,21 +278,41 @@ unknown key is refused.
 ## Maintain: a later ticket touches covered code
 
 When your change touches a file in a check's `sources`, or code that writes
-the state a check guards, the check needs another look. Run it as it is,
-read every change to the covered code since the check was last recorded,
-update the model from the code, and rerun. Report each check as one of:
+the state a check guards, the check needs another look.
+
+1. **Find where it was last in step.** That is the `codeCommit` of the
+   check's newest recorded run (`get_ticket` lists `designChecks` with their
+   latest run), or else the last commit that changed `verification/<slug>/`.
+2. **Run it as it is**, before changing anything, and keep the result. A
+   pass says only that the old model still holds; a failure is not judged
+   yet: it may be drift or a defect.
+3. **Read every change to the covered code** since that commit, including
+   code that moved or new code that writes the guarded state, and update the
+   model from the code. Add a broken copy for each new safeguard; the old
+   broken copies must still be caught. When the change removed the
+   safeguard a broken copy takes out, drop that copy and say why. When it
+   added a second safeguard that covers the same case, so an old copy is no
+   longer caught, make the copy take out both rather than drop it. Keep the
+   broken copies and witnesses up to date even while the main run fails, so
+   they are ready once it holds.
+4. **Rerun, record the run** with `record_design_check_run`, and report the
+   check as one of:
 
 - **in sync**: nothing the model describes changed, and the check holds.
 - **updated**: the code changed, the model now describes the new code, and
-  the check holds. Show that a broken copy of the new code is still caught.
+  the check holds with every broken copy caught.
 - **real defect**: the model describes the current code and the code breaks
-  the property. Tell the counterexample in the code's words and file a bug
-  ticket. This is a finding, not drift.
+  the property. Tell the counterexample in the code's words. If an open bug
+  ticket already names the same sequence, add to it; otherwise file one.
+  Say whether the defect is older than this change. This is a finding, not
+  drift.
 - **blocked**: the check could not be brought back in line or could not
   run. Say exactly why.
 
 A check can be both updated and a real defect. Edit only the model, its
 `.cfg` files and `proof.json`: never edit product code to make a check
-pass. Change a property only when the promise changed on purpose, and cite
-the evidence (the ticket, a doc comment, a test). Record every rerun with
-`record_design_check_run`.
+pass. Change what a property checks only when the promise changed on
+purpose, and cite the evidence (the ticket, a doc comment, a test). Making
+a plain sentence more exact without changing what its invariant checks is
+not a property change, but give the old and new wording in your report: a
+person accepts the new wording.

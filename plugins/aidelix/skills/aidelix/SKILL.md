@@ -72,7 +72,11 @@ to work a ticket. Follow them. These habits matter most:
   a time, so close the current phase before opening the next. Never write
   code first and backfill phases in a burst afterward—skipping `start_phase`
   or overlapping open phases causes `not_started` and `open_phase` refusals
-  and distorts recorded work time.
+  and distorts recorded work time. `complete_phase` and `fail_phase` only
+  close a phase that `start_phase` opened, so call `start_phase` before you
+  write any phase's record, `red` and `green` included. If you already did
+  the work without starting the phase, start it then, complete it with what
+  you did, and do not waive it for that.
 - When `claim_ticket` returns `red` in `requiredPhases` (features, bugs, and
   other code tickets), write and run at least one real failing test before
   writing implementation code—even on greenfield work. Pass the failing test

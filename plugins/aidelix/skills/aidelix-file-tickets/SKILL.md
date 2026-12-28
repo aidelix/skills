@@ -106,6 +106,10 @@ Connect the order with `link_tickets`: `blocks` from the ticket that must
 land first to the one that waits on it. Use `relates_to` for tickets that
 touch the same area but do not wait on each other.
 
+Size slices in credits (`estimate`), never in days. To say how long an epic
+will take, call `get_flow` with the project and `weeks` 4 and forecast from
+`finishedPerDay` and `byEstimate`, never from developer days or sprints.
+
 ## 7. Work only a person can do
 
 File a `human` ticket and write its steps with `set_instructions`: one

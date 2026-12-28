@@ -208,21 +208,18 @@ waive the phase until the bug ticket lands.
 
 ### 9. Record the run
 
-`ait proof run` prints the summary but keeps no raw checker log, and
-`record_design_check_run` needs the log of the main run. Capture it with the
-same jar and flags as `ait proof run`, from `verification/<slug>/`, with the
-cores and heap `ait proof doctor` reported, and a metadata folder outside
-the check so TLC's `states/` folder is never committed:
+`record_design_check_run` needs the raw log of the main run. Have `ait proof
+run` keep it, so the log and the summary come from the same run (never rerun
+TLC by hand):
 
 ```sh
-java -Xmx<heapMb>m -XX:+UseParallelGC -cp "${AIDELIX_TLA_JAR:-$HOME/.aidelix/tools/tla2tools-v1.7.4.jar}" \
-  tlc2.TLC -deadlock -workers <cores> -fpmem 0.5 -metadir "$(mktemp -d)" \
-  -config <main.cfg> <Spec.tla> > main.log 2>&1
+ait proof run <slug> --json --log main.log > run.json
 ```
 
-Keep the `--json` output and `main.log` outside the repository (in your
-temporary folder) and do not commit them. A run that stops at a violation may count other
-state totals than the summary; the server takes its figures from the log.
+`--log <file>` writes the main run's raw TLC output, also when the run fails
+or does not finish. It needs a slug and is refused with `--quick` (the quick
+run skips the main run, so there is no log). Keep `run.json` and `main.log`
+outside the repository (in your temporary folder) and do not commit them.
 
 Then call `record_design_check_run` with the ticket, `manifest` (the
 `proof.json` content), `summary` (the `--json` output of the full run, never

@@ -164,9 +164,10 @@ in the same step, without a new label; your own `Init` or `Done`, which the
 translation already defines; and procedures, which need
 `CONSTANT defaultInitValue = defaultInitValue` in every `.cfg`.
 Then, with `java` on your `PATH`, run `ait proof doctor` once, then `ait proof run <slug> --quick` (translation,
-broken copies and witnesses only), then the full `ait proof run <slug>
---json`. If the full run does not finish, try these in order before raising
-any limit, and before cutting any bound you need for the witness:
+broken copies and witnesses only). Use the full run command from step 9
+to capture the summary and log together. If the full run does not finish,
+try these in order before raising any limit or cutting any bound you need
+for the witness:
 
 1. Reset inactive variables when a request ends, so leftover values do not
    multiply states.
@@ -208,21 +209,24 @@ waive the phase until the bug ticket lands.
 
 ### 9. Record the run
 
-`ait proof run` prints the summary but keeps no raw checker log, and
-`record_design_check_run` needs the log of the main run. Capture it with the
-same jar and flags as `ait proof run`, from `verification/<slug>/`, with the
-cores and heap `ait proof doctor` reported, and a metadata folder outside
-the check so TLC's `states/` folder is never committed:
+`record_design_check_run` needs the raw log of the main run. Before starting
+the full run, check that `ait proof run --help` lists `--log <file>`. If the
+flag is missing, use a build that includes
+[the CLI change](https://github.com/aidelix/aidelix/pull/1717). You can also
+build from `aidelix/aidelix`'s `develop` branch with `pnpm install` and
+`pnpm --filter '@aidelix/cli...' build`, then use the absolute path to that
+checkout's `packages/cli/bin/ait.js` in place of `ait`.
+
+Run the check from the repository that contains it. Set `proofDir` to the
+absolute path of an existing temporary folder outside that repository.
 
 ```sh
-java -Xmx<heapMb>m -XX:+UseParallelGC -cp "${AIDELIX_TLA_JAR:-$HOME/.aidelix/tools/tla2tools-v1.7.4.jar}" \
-  tlc2.TLC -deadlock -workers <cores> -fpmem 0.5 -metadir "$(mktemp -d)" \
-  -config <main.cfg> <Spec.tla> > main.log 2>&1
+ait proof run <slug> --json --log "$proofDir/main.log" > "$proofDir/run.json"
 ```
 
-Keep the `--json` output and `main.log` outside the repository (in your
-temporary folder) and do not commit them. A run that stops at a violation may count other
-state totals than the summary; the server takes its figures from the log.
+`--log <file>` writes the main run's raw TLC output, also when the run fails
+or does not finish. It needs a slug and is refused with `--quick` (the quick
+run skips the main run, so there is no log).
 
 Then call `record_design_check_run` with the ticket, `manifest` (the
 `proof.json` content), `summary` (the `--json` output of the full run, never

@@ -115,7 +115,7 @@ to work a ticket. Follow them. These habits matter most:
   the current revision with `request_findings` (save the UTC timestamp just
   before requesting). Check `get_review` immediately. Skip the wait if
   `jobId` is null and the current revision already has a terminal
-  `revision.findingsModel`. For pending work in Claude Code or Codex run
+  `revision.findingsModel`. For pending work in Claude Code, Codex or Kimi Code run
   `ait watch KEY --since TIME --until findings --include-own --timeout 600`
   using that timestamp. Without an authenticated CLI, use MCP
   `list_ticket_events` with `includeOwn: true`, the same start time and

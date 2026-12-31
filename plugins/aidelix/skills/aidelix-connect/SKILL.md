@@ -106,14 +106,19 @@ Call `list_projects` in the new session before ticket work.
 
 ### Kimi Code on a local host
 
-Run:
+Add Aidelix under `mcpServers` in `~/.kimi-code/mcp.json` (or run `/mcp-config`
+in Kimi Code and add it there):
 
-```sh
-kimi mcp add --transport http --auth oauth aidelix "${AIDELIX_URL:-${AIT_URL:-https://api.aidelix.com}}/v1/mcp"
+```json
+{ "mcpServers": { "aidelix": { "url": "https://api.aidelix.com/v1/mcp" } } }
 ```
 
-Then run `kimi mcp auth aidelix`, complete browser sign-in, start a new session
-and call `list_projects`. With an agent key, use `--header "Authorization: Bearer $AIDELIX_API_KEY"` instead of `--auth oauth`; the key lands in `~/.kimi/mcp.json`, so keep it private. Create the agent with kind `kimi-code`.
+Use `${AIDELIX_URL:-${AIT_URL:-https://api.aidelix.com}}/v1/mcp` as the URL for another
+instance. Run `/mcp-config login aidelix`, complete browser sign-in, start a new
+session and call `list_projects`. With an agent key, store it as
+`AIDELIX_API_KEY` and add `"bearerTokenEnvVar": "AIDELIX_API_KEY"` to the entry
+instead of signing in. Create the agent with kind `kimi-code`. The legacy Python
+`kimi` CLI uses `~/.kimi/mcp.json` and `kimi mcp` instead.
 
 ### Codex Cloud and hosted ChatGPT Work
 

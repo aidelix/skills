@@ -1,6 +1,6 @@
 ---
 name: aidelix-connect
-description: Use when a person wants to connect this agent to Aidelix, when the Aidelix tools are missing or fail with unauthenticated, or when they ask how to set up the Aidelix MCP server in Codex, Claude Code, cloud sessions, or another MCP client. Prefers browser sign-in and distinguishes local setup from hosted connections.
+description: Use when a person wants to connect this agent to Aidelix, when the Aidelix tools are missing or fail with unauthenticated, or when they ask how to set up the Aidelix MCP server in Codex, Kimi Code, Claude Code, cloud sessions, or another MCP client. Prefers browser sign-in and distinguishes local setup from hosted connections.
 ---
 
 # Connect to Aidelix
@@ -103,6 +103,17 @@ The cloud host supplies account connectors. Organization policy can restrict
 them, and Team or Enterprise accounts can require an admin to add one.
 A local plugin or terminal command does not configure this cloud connection.
 Call `list_projects` in the new session before ticket work.
+
+### Kimi Code on a local host
+
+Run:
+
+```sh
+kimi mcp add --transport http --auth oauth aidelix "${AIDELIX_URL:-${AIT_URL:-https://api.aidelix.com}}/v1/mcp"
+```
+
+Then run `kimi mcp auth aidelix`, complete browser sign-in, start a new session
+and call `list_projects`. With an agent key, use `--header "Authorization: Bearer $AIDELIX_API_KEY"` instead of `--auth oauth`; the key lands in `~/.kimi/mcp.json`, so keep it private. Create the agent with kind `kimi-code`.
 
 ### Codex Cloud and hosted ChatGPT Work
 

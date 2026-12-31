@@ -26,7 +26,7 @@ to work a ticket. Follow them. These habits matter most:
   ticket to `in_review`, write down what this ticket taught about the
   codebase or product. Use `edit_brain_section` for one section and
   `write_brain_page` for a new page, and name the pages in the review phase
-  detail. A project's brain holds knowledge of the project's own code and
+  detail. When your change touches the sources of a profile page, correct that page's affected section with `edit_brain_section` and set its `Checked at` line to your head commit. A project's brain holds knowledge of the project's own code and
   product: its architecture and how the parts fit, the domain model and
   business rules, conventions and code style, where things live, how to
   build, test and deploy, traps in the codebase, and decisions and why. It

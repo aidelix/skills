@@ -1,6 +1,6 @@
 ---
 name: design-check
-description: Use when an Aidelix work session owes the design_check phase (Proof), or when a later ticket changes code that a check under verification/ covers. Walks you through writing a small PlusCal model of a rule about the order things happen in, checking it with `ait proof run`, recording the run with record_design_check_run, and keeping the check true to the code afterwards.
+description: Use when an Aidelix work session owes the design_check phase (Proof), or when a later ticket changes code that a check under verification/ covers. Walks you through writing a small PlusCal model of a rule about the order things happen in, checking it with `aidelix proof run`, recording the run with record_design_check_run, and keeping the check true to the code afterwards.
 ---
 
 # Design check (Proof)
@@ -25,7 +25,7 @@ Read these first. No step below overrides them.
   model. If you are not running as a strong model, stop and say so on the
   ticket.
 - **Safety only.** No `PROPERTY` directive (liveness) in any `.cfg`:
-  `ait proof run` refuses it. Write "something eventually happens" as an
+  `aidelix proof run` refuses it. Write "something eventually happens" as an
   invariant over a bounded clock or at the end of a pass.
 - **Every `CONSTRAINT` and `SYMMETRY` is named in `bounds`.** A narrowing the
   reader cannot see is a hidden bound.
@@ -37,7 +37,7 @@ Read these first. No step below overrides them.
   never drop the bounds from the sentence.
 - **Never weaken a property to make it pass.** A property changes only when
   a person says the rule itself was written wrong.
-- **The result is the checker's, not yours.** `ait proof run` and the server
+- **The result is the checker's, not yours.** `aidelix proof run` and the server
   work out `held`, `failed`, `did_not_finish` or `weak` from the checker's
   output. Never state a result the run did not give.
 
@@ -129,7 +129,7 @@ sets it. In `proof.json` each broken copy names its `config`, what it
 `removes` in plain words, and the property it should break (`expect`). A
 check you have never seen fail shows nothing.
 
-`ait proof run` counts a broken copy as caught only when the checker
+`aidelix proof run` counts a broken copy as caught only when the checker
 reports exactly its `expect` invariant, so its `.cfg` lists that invariant
 alone. A `.cfg` that lists every property can trip another one first and
 be counted as missed.
@@ -149,7 +149,7 @@ holds: while the main run fails, they show nothing about the safeguards.
 
 Start with the smallest bounds that reach the witness. With `pluscal` true,
 translate the algorithm after every edit of it, from
-`verification/<slug>/` (`ait proof run` refuses a stale translation):
+`verification/<slug>/` (`aidelix proof run` refuses a stale translation):
 
 ```sh
 java -cp "${AIDELIX_TLA_JAR:-$HOME/.aidelix/tools/tla2tools-v1.7.4.jar}" pcal.trans -nocfg <Spec.tla>
@@ -163,7 +163,7 @@ operator); a statement right after a `goto`, or a `return` after assigning
 in the same step, without a new label; your own `Init` or `Done`, which the
 translation already defines; and procedures, which need
 `CONSTANT defaultInitValue = defaultInitValue` in every `.cfg`.
-Then, with `java` on your `PATH`, run `ait proof doctor` once, then `ait proof run <slug> --quick` (translation,
+Then, with `java` on your `PATH`, run `aidelix proof doctor` once, then `aidelix proof run <slug> --quick` (translation,
 broken copies and witnesses only). Use the full run command from step 9
 to capture the summary and log together. If the full run does not finish,
 try these in order before raising any limit or cutting any bound you need
@@ -210,7 +210,7 @@ waive the phase until the bug ticket lands.
 ### 9. Record the run
 
 `record_design_check_run` needs the raw log of the main run. Before starting
-the full run, check that `ait proof run --help` lists `--log <file>`. If the
+the full run, check that `aidelix proof run --help` lists `--log <file>`. If the
 flag is missing, use a build that includes
 [the CLI change](https://github.com/aidelix/aidelix/pull/1717). You can also
 build from `aidelix/aidelix`'s `develop` branch with `pnpm install` and
@@ -221,7 +221,7 @@ Run the check from the repository that contains it. Set `proofDir` to the
 absolute path of an existing temporary folder outside that repository.
 
 ```sh
-ait proof run <slug> --json --log "$proofDir/main.log" > "$proofDir/run.json"
+aidelix proof run <slug> --json --log "$proofDir/main.log" > "$proofDir/run.json"
 ```
 
 `--log <file>` writes the main run's raw TLC output, also when the run fails

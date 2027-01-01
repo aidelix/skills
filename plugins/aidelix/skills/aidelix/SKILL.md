@@ -60,12 +60,12 @@ to work a ticket. Follow them. These habits matter most:
 - Put the ticket key in the branch name, in every commit message and in the
   pull request title, for example `ABC-42: short summary`. Without the key,
   GitHub does not link the work to the ticket.
-- Run `ait git hook install` once per clone to report local branches and
+- Run `aidelix git hook install` once per clone to report local branches and
   commits as work starts, even before the host sends a webhook. Existing
   post-commit and pre-push hooks run first and are restored by
-  `ait git hook uninstall`. The hooks use `AIDELIX_API_KEY` / `AIT_API_KEY`
+  `aidelix git hook uninstall`. The hooks use `AIDELIX_API_KEY` / `AIT_API_KEY`
   from the environment, never a saved key. Retry a failed report with
-  `ait git report`, or call `report_git_activity` with a credential-free
+  `aidelix git report`, or call `report_git_activity` with a credential-free
   remote URL and up to 50 commits. Keep the ticket key in every commit
   message. The remote must already be connected to the ticket's project;
   reporting links work and synchronizes an existing branch review, never
@@ -97,7 +97,7 @@ to work a ticket. Follow them. These habits matter most:
   plugin's channel, the session hears the events of the tickets you
   claimed, asked on or gave steps to as a `<channel source="aidelix">`
   message: call `get_ticket` then. Without it, run
-  `ait watch <ticket>... --since <askedAt>` in the background if `ait` is
+  `aidelix watch <ticket>... --since <askedAt>` in the background if `ait` (or `aidelix`) is
   installed, or call `list_ticket_events` with `wait`, sending its `next`
   back each time.
 - In your review phase, before you open a pull request or push to one,
@@ -116,7 +116,7 @@ to work a ticket. Follow them. These habits matter most:
   before requesting). Check `get_review` immediately. Skip the wait if
   `jobId` is null and the current revision already has a terminal
   `revision.findingsModel`. For pending work in Claude Code, Codex or Kimi Code run
-  `ait watch KEY --since TIME --until findings --include-own --timeout 600`
+  `aidelix watch KEY --since TIME --until findings --include-own --timeout 600`
   using that timestamp. Without an authenticated CLI, use MCP
   `list_ticket_events` with `includeOwn: true`, the same start time and
   waits up to 25 seconds. After each wake, verify the review ID, head,
@@ -124,7 +124,7 @@ to work a ticket. Follow them. These habits matter most:
   waking the watch does not finish this one. Resume from the returned
   cursor with only the time left in the original ten minutes. Report
   failure, a skipped look or timeout (exit 3) and respect the gate.
-  Read `ait needs-you --ticket KEY` or `get_ticket`'s `needsYou` over MCP.
+  Read `aidelix needs-you --ticket KEY` or `get_ticket`'s `needsYou` over MCP.
   Fix and push or answer every open
   finding with `reply_to_finding`. Repeat after pushes until clear. Only then move the ticket to `in_review`
   with `update_ticket` (when the project has the `review_ready` gate on,
@@ -139,12 +139,12 @@ to work a ticket. Follow them. These habits matter most:
   it), answer a thread with `reply_to_thread` and `reopen` true, and answer
   a Request changes with a push. In Claude Code, the plugin's Stop hook
   shows the same list if you try to stop with anything left;
-  `ait needs-you --ticket <key>` prints it from a shell.
+  `aidelix needs-you --ticket <key>` prints it from a shell.
 - Once the ticket is `in_review`, you may end the session: do not sleep in
   a loop waiting for an approval. In Claude Code the plugin's Stop hook
   wakes the session when a person approves or acts on a review you handed
   off, or when a findings run leaves findings for you to answer (answer
-  them before the person reads them); elsewhere run `ait watch <key> --until approved,needs-me` in the
+  them before the person reads them); elsewhere run `aidelix watch <key> --until approved,needs-me` in the
   background. When woken, call `get_ticket` and do what the event needs.
 - Never leave a ticket in `in_review` with a draft pull request: mark it
   ready with `gh pr ready` before the move, or keep the ticket
@@ -174,7 +174,7 @@ person approved, never in a pull request:
    image. Answer each thread `waiting_on_author` with `reply_to_thread`
    (`reopen` true), and answer a Request changes by changing the design and
    calling `submit_design` again. `list_ticket_events` (or
-   `ait watch <key> --until approved,needs-me`) hears
+   `aidelix watch <key> --until approved,needs-me`) hears
    `review_thread_waiting` and `review_requested_changes` as on a code
    review.
 5. A person's Approve moves the ticket to done by itself. Then file the
@@ -227,17 +227,17 @@ To run many tickets at once, by release, label, epic or status, use the
 
 ## Create a project and link a repository
 
-An owner or admin can use `ait projects create DEMO --name "Demo"` or ask
+An owner or admin can use `aidelix projects create DEMO --name "Demo"` or ask
 an agent to call `create_project` with `key` and `name`. Leave review checks
 to a person. For a repository already connected to the organisation, give
-the owner or admin the link command to run after `ait login`.
+the owner or admin the link command to run after `aidelix login`.
 
 ```sh
-ait projects repos link DEMO owner/repo --as-me
+aidelix projects repos link DEMO owner/repo --as-me
 ```
 
-Use `ait projects repos DEMO` to list links and
-`ait projects repos unlink DEMO owner/repo --as-me` to remove one. A repository
+Use `aidelix projects repos DEMO` to list links and
+`aidelix projects repos unlink DEMO owner/repo --as-me` to remove one. A repository
 ID also works. With no agent key set, the fresh login works without `--as-me`.
 
 ## Keys, tokens and passwords
@@ -250,20 +250,20 @@ this work, ask them which one you need and why, and wait for a yes: an
 owner's or admin's agent can read every secret, so access alone is not
 permission. When the name is missing, `get_secret` fails not_found. When
 `details.saveCommand` is there, hand the person that command exactly as
-given (it runs `ait login` then `ait secrets set <name> ...` against the
+given (it runs `aidelix login` then `aidelix secrets set <name> ...` against the
 right API, project and org) and say the value goes in at its prompt; never
 edit it. Also send `details.saveUrl` as the browser fallback, and as the only
 route when there is no `saveCommand`. They save the value there; never ask
 them to paste it to you. Save a value a person hands you with `set_secret`.
 
 Never print, log or commit a value. From a shell, prefer
-`ait secrets run --project <key> -- <command>`, which starts the command
+`aidelix secrets run --project <key> -- <command>`, which starts the command
 with the secrets in its environment and prints none of them (`--only` to
-name fewer). `ait secrets set <name> --project <key> < file` saves a value
+name fewer). `aidelix secrets set <name> --project <key> < file` saves a value
 from stdin or a prompt that does not echo, never from an argument.
-`ait secrets run` without `--only` hands the command every secret you can
+`aidelix secrets run` without `--only` hands the command every secret you can
 use, so name them with `--only` unless the person agreed to all of them.
-`ait secrets list` shows names only. An agent key uses the secrets it saved
+`aidelix secrets list` shows names only. An agent key uses the secrets it saved
 and the ones an owner or admin granted it, and every secret when it acts
 for an owner or admin; every read is audited.
 

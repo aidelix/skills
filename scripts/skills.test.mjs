@@ -305,7 +305,7 @@ describe('aidelix', () => {
     expect(flat).toMatch(/`declare_changes`/);
     expect(flat).toMatch(/check note/i);
     expect(flat).toMatch(
-      /`request_findings`.*ait watch KEY --since TIME --until findings --include-own --timeout 600.*ait needs-you --ticket KEY.*reply_to_finding.*update_ticket/,
+      /`request_findings`.*aidelix watch KEY --since TIME --until findings --include-own --timeout 600.*aidelix needs-you --ticket KEY.*reply_to_finding.*update_ticket/,
     );
   });
 

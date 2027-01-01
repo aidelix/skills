@@ -84,7 +84,7 @@ claude --dangerously-load-development-channels plugin:aidelix@aidelix-skills
 ```
 
 It works in the terminal and in Remote Control, not in cloud sessions.
-There, the agent runs `ait watch` in the background, or calls
+There, the agent runs `aidelix watch` in the background, or calls
 `list_ticket_events` with `wait`. Set `AIDELIX_CHANNEL=0` to turn the
 waiting off.
 
@@ -111,7 +111,7 @@ approval between the move to in review and the stop is not lost, and later
 watches go on from where the last one stopped. It watches for 8 hours after
 each stop; set `AIDELIX_STOP_HOOK_WATCH_HOURS`
 to change that, or to `0` to turn the watch off. Outside Claude Code,
-`ait watch <ticket> --until approved,needs-me` waits for the same events.
+`aidelix watch <ticket> --until approved,needs-me` waits for the same events.
 
 On each stop, the plugin also reports what the session used
 (`usage-report.mjs`, AIT-1071). It reads the session's transcript and its
